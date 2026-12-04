@@ -1,0 +1,1917 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Roteamento Climático - CEMADEN</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      color: #1e293b;
+      background: #f8fafc;
+    }
+    #layout { display: flex; height: 100vh; width: 100vw; overflow: hidden; }
+    
+    /* Barra Lateral */
+    #sidebar {
+      width: 380px;
+      min-width: 350px;
+      padding: 20px;
+      background: #ffffff;
+      overflow-y: auto;
+      border-right: 1px solid #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      box-shadow: 2px 0 10px rgba(0,0,0,0.03);
+      z-index: 10;
+    }
+
+    .brand-header h1 {
+      font-size: 20px;
+      font-weight: 700;
+      margin: 0 0 4px;
+      color: #0f172a;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .brand-header .subtitle {
+      font-size: 13px;
+      color: #64748b;
+      margin: 0;
+      line-height: 1.4;
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    label {
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #475569;
+    }
+
+    input[type=text] {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 13px;
+      font-family: inherit;
+      color: #1e293b;
+      background: #f8fafc;
+      transition: all 0.2s ease;
+    }
+    input[type=text]:focus {
+      outline: none;
+      border-color: #2563eb;
+      background: #ffffff;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+    }
+
+    /* Autocomplete */
+    .autocomplete { position: relative; }
+    .suggestions {
+      list-style: none;
+      margin: 4px 0 0;
+      padding: 0;
+      position: absolute;
+      z-index: 2000;
+      left: 0; right: 0;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      box-shadow: 0 10px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.1);
+      max-height: 220px;
+      overflow-y: auto;
+      display: none;
+    }
+    .suggestions.open { display: block; }
+    .suggestions li {
+      padding: 9px 12px;
+      font-size: 12px;
+      line-height: 1.4;
+      cursor: pointer;
+      border-bottom: 1px solid #f1f5f9;
+      color: #334155;
+    }
+    .suggestions li:last-child { border-bottom: none; }
+    .suggestions li:hover, .suggestions li.active { background: #eff6ff; color: #1d4ed8; }
+    .suggestions li.loading, .suggestions li.empty { color: #94a3b8; cursor: default; }
+
+    /* Painel de Controle de Áreas de Alagamento */
+    .section-card {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .section-card-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: #1e293b;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .badge-count {
+      background: #fee2e2;
+      color: #b91c1c;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 12px;
+    }
+
+    /* Modos de Ferramenta (Toolbar) */
+    .mode-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: #e2e8f0;
+      padding: 3px;
+      border-radius: 8px;
+    }
+    .mode-btn {
+      border: none;
+      background: transparent;
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      font-family: inherit;
+      color: #475569;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+    .mode-btn:hover { color: #0f172a; }
+    .mode-btn.active {
+      background: #ffffff;
+      color: #dc2626;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+    .mode-btn#mode-pan.active {
+      color: #2563eb;
+    }
+
+    /* Slider de Raio */
+    .slider-container {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .slider-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: #64748b;
+    }
+    .slider-value {
+      font-weight: 700;
+      color: #dc2626;
+    }
+    input[type=range] {
+      width: 100%;
+      accent-color: #dc2626;
+      cursor: pointer;
+    }
+
+    /* Dica Interativa */
+    .instruction-hint {
+      font-size: 12px;
+      color: #475569;
+      background: #fef2f2;
+      border-left: 3px solid #ef4444;
+      padding: 8px 10px;
+      border-radius: 4px;
+      line-height: 1.45;
+    }
+
+    /* Lista de Áreas */
+    .areas-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 140px;
+      overflow-y: auto;
+    }
+    .area-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 10px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      font-size: 12px;
+    }
+    .area-item-info {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 500;
+      color: #334155;
+    }
+    .area-item-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .btn-icon-del {
+      background: none;
+      border: none;
+      color: #94a3b8;
+      cursor: pointer;
+      padding: 4px;
+      border-radius: 4px;
+      font-size: 14px;
+      line-height: 1;
+    }
+    .btn-icon-del:hover {
+      color: #ef4444;
+      background: #fee2e2;
+    }
+    .btn-icon-zoom {
+      background: none;
+      border: none;
+      color: #64748b;
+      cursor: pointer;
+      padding: 4px;
+      border-radius: 4px;
+      font-size: 13px;
+      line-height: 1;
+    }
+    .btn-icon-zoom:hover {
+      color: #2563eb;
+      background: #eff6ff;
+    }
+
+    /* Botões Principais */
+    .btn-primary {
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 8px;
+      background: #2563eb;
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+      transition: all 0.2s ease;
+    }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-primary:disabled {
+      background: #94a3b8;
+      box-shadow: none;
+      cursor: not-allowed;
+    }
+
+    .btn-secondary {
+      width: 100%;
+      padding: 8px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      background: #ffffff;
+      color: #64748b;
+      font-size: 12px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .btn-secondary:hover {
+      background: #f1f5f9;
+      color: #334155;
+      border-color: #94a3b8;
+    }
+
+    /* Status e Alertas */
+    #status {
+      font-size: 12px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      display: none;
+    }
+    #status.show { display: block; }
+    #status.error {
+      background: #fef2f2;
+      color: #b91c1c;
+      border: 1px solid #fecaca;
+    }
+    #status.ok {
+      background: #f0fdf4;
+      color: #15803d;
+      border: 1px solid #bbf7d0;
+    }
+
+    /* Resultados e Tabela */
+    #results { margin-top: 4px; }
+    .results-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 12px;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .results-table th {
+      background: #f8fafc;
+      text-align: left;
+      padding: 8px 10px;
+      font-weight: 600;
+      color: #475569;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .results-table td {
+      padding: 8px 10px;
+      border-bottom: 1px solid #f1f5f9;
+      color: #1e293b;
+    }
+    .results-table tr:last-child td { border-bottom: none; }
+    .flood-badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 10px;
+      font-weight: 700;
+      font-size: 11px;
+    }
+    .flood-badge.good { background: #dcfce7; color: #166534; }
+    .flood-badge.bad { background: #fee2e2; color: #991b1b; }
+
+    /* Legenda */
+    .legend {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12px;
+      line-height: 1.8;
+      color: #475569;
+    }
+    .legend-title {
+      font-weight: 700;
+      margin-bottom: 4px;
+      color: #1e293b;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .swatch {
+      width: 18px;
+      height: 4px;
+      border-radius: 2px;
+      display: inline-block;
+    }
+
+    /* Mapa e Container */
+    #map-container { flex: 1; position: relative; }
+    #map { position: absolute; inset: 0; }
+    #map.mode-draw {
+      cursor: crosshair;
+    }
+
+    /* Floating Tooltip durante o clique e arrasto no mapa */
+    .drawing-badge-tooltip {
+      position: absolute;
+      z-index: 1000;
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(4px);
+      color: #ffffff;
+      padding: 4px 10px;
+      border-radius: 14px;
+      font-size: 12px;
+      font-weight: 600;
+      pointer-events: none;
+      white-space: nowrap;
+      transform: translate(-50%, -130%);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+      display: none;
+    }
+
+    /* Marcador central da área de alagamento */
+    .area-badge-icon {
+      background: #dc2626;
+      color: #ffffff;
+      padding: 2px 6px;
+      border-radius: 12px;
+      font-size: 11px;
+      font-weight: 700;
+      box-shadow: 0 2px 6px rgba(220, 38, 38, 0.4);
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      white-space: nowrap;
+      cursor: move;
+      border: 1px solid #ffffff;
+    }
+
+    /* Alça de redimensionamento na borda do círculo */
+    .handle-dot {
+      width: 14px;
+      height: 14px;
+      background: #ffffff;
+      border: 2px solid #dc2626;
+      border-radius: 50%;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+      cursor: ew-resize;
+      transition: transform 0.15s ease;
+    }
+    .handle-dot:hover {
+      transform: scale(1.3);
+      background: #fee2e2;
+    }
+
+    /* Popup de Ajuste da Área */
+    .area-popup {
+      font-family: inherit;
+      padding: 4px;
+      min-width: 180px;
+    }
+    .area-popup h4 {
+      margin: 0 0 6px;
+      font-size: 13px;
+      color: #dc2626;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .area-popup label {
+      font-size: 11px;
+      margin-bottom: 2px;
+      display: block;
+    }
+    .area-popup .popup-btn-del {
+      margin-top: 8px;
+      width: 100%;
+      padding: 6px;
+      background: #fee2e2;
+      color: #dc2626;
+      border: 1px solid #fca5a5;
+      border-radius: 4px;
+      font-weight: 600;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .area-popup .popup-btn-del:hover {
+      background: #dc2626;
+      color: #ffffff;
+    }
+
+    /* Overlay de Carregamento */
+    #loading {
+      position: absolute; inset: 0; z-index: 2000;
+      display: none; flex-direction: column; align-items: center; justify-content: center;
+      background: rgba(255, 255, 255, 0.82); backdrop-filter: blur(3px);
+    }
+    #loading.visible { display: flex; }
+    .spinner {
+      width: 50px; height: 50px; border: 5px solid #cbd5e1;
+      border-top-color: #2563eb; border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #loading .loading-text {
+      margin-top: 14px; font-size: 15px; font-weight: 700; color: #1e293b;
+    }
+    #loading .loading-sub { margin-top: 4px; font-size: 12px; color: #64748b; }
+
+    /* Paradas intermediárias (multi-stop / TSP) */
+    .badge-count.wp { background: #ffedd5; color: #c2410c; }
+    .mode-btn#mode-waypoint.active { color: #ea580c; }
+    .wp-list { display: flex; flex-direction: column; gap: 8px; }
+    .wp-row { display: flex; align-items: center; gap: 6px; }
+    .wp-row .autocomplete { flex: 1; }
+    .wp-num {
+      width: 22px; height: 22px; flex-shrink: 0; border-radius: 50%;
+      background: #f97316; color: #ffffff; font-size: 11px; font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .wp-row.wp-bad input[type=text] { border-color: #ef4444; background: #fef2f2; }
+    .wp-row.wp-bad .wp-num { background: #ef4444; }
+    .wp-hint { font-size: 12px; color: #475569; line-height: 1.45; }
+
+    #warnings { display: none; margin: 0; padding: 8px 10px 8px 26px; font-size: 12px;
+      background: #fffbeb; color: #92400e; border: 1px solid #fde68a; border-radius: 6px; }
+    #warnings.show { display: block; }
+
+    .summary-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+    .summary-card {
+      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;
+      padding: 8px; display: flex; flex-direction: column; gap: 2px; text-align: center;
+    }
+    .summary-label { font-size: 10px; font-weight: 600; text-transform: uppercase; color: #64748b; letter-spacing: .4px; }
+    .summary-value { font-size: 16px; font-weight: 700; color: #0f172a; }
+    .order-line { font-size: 12px; color: #334155; line-height: 1.6; margin-bottom: 10px; }
+    .order-line b { color: #ea580c; }
+    .results-note { font-size: 11px; color: #94a3b8; margin-top: 6px; }
+
+    /* Seletor de Cenários e Chuva */
+    select.scenario-select {
+      width: 100%;
+      padding: 9px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 12px;
+      font-family: inherit;
+      color: #1e293b;
+      background: #ffffff;
+      cursor: pointer;
+    }
+    select.scenario-select:focus {
+      outline: none;
+      border-color: #2563eb;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+    }
+    .rain-slider { accent-color: #0284c7 !important; }
+    .rain-value { font-weight: 700; color: #0284c7; }
+
+    /* Exportação (GPX / GeoJSON) e Itinerário */
+    .export-bar {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .btn-export {
+      padding: 7px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      background: #ffffff;
+      color: #334155;
+      font-size: 11px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      transition: all 0.15s ease;
+    }
+    .btn-export:hover {
+      background: #eff6ff;
+      color: #1d4ed8;
+      border-color: #93c5fd;
+    }
+    details.itinerary-box {
+      margin-top: 8px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+    }
+    details.itinerary-box summary {
+      font-weight: 600;
+      color: #1e293b;
+      cursor: pointer;
+      user-select: none;
+    }
+    .itinerary-list {
+      margin: 8px 0 0;
+      padding-left: 18px;
+      max-height: 160px;
+      overflow-y: auto;
+      color: #334155;
+      line-height: 1.5;
+    }
+    .itinerary-list li { margin-bottom: 3px; }
+    .itinerary-dist { color: #64748b; font-size: 11px; font-weight: 600; }
+
+    /* Controles Flutuantes no Mapa (Sidebar Toggle + Radar) */
+    .map-floating-controls {
+      position: absolute;
+      top: 12px;
+      left: 54px;
+      z-index: 1000;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .map-pill-btn {
+      background: #ffffff;
+      color: #1e293b;
+      border: 1px solid #cbd5e1;
+      border-radius: 20px;
+      padding: 7px 13px;
+      font-size: 12px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+    .map-pill-btn:hover { background: #f8fafc; }
+    .map-pill-btn.active {
+      background: #0284c7;
+      color: #ffffff;
+      border-color: #0369a1;
+    }
+    #sidebar.collapsed {
+      display: none;
+    }
+    /* Menu de Contexto (Botão Direito no Mapa) */
+    #map-context-menu {
+      position: absolute;
+      z-index: 2500;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.18);
+      padding: 5px;
+      min-width: 215px;
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+    }
+    #map-context-menu.open { display: flex; }
+    .ctx-item {
+      border: none;
+      background: transparent;
+      text-align: left;
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      font-family: inherit;
+      color: #1e293b;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .ctx-item:hover {
+      background: #eff6ff;
+      color: #1d4ed8;
+    }
+    .area-popup select {
+      width: 100%;
+      padding: 5px 6px;
+      margin-top: 2px;
+      margin-bottom: 6px;
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      font-size: 11px;
+      font-family: inherit;
+    }
+    @media (max-width: 768px) {
+      #sidebar {
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 88vw;
+        max-width: 360px;
+        z-index: 1500;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="layout">
+    <!-- Barra Lateral -->
+    <div id="sidebar">
+      <div class="brand-header">
+        <h1>🌧️ Roteamento Climático</h1>
+        <p class="subtitle">Desvio inteligente de áreas de alagamento com malha viária de São Paulo.</p>
+      </div>
+
+      <!-- Cenários Históricos / Simulação Rápida -->
+      <div class="form-group">
+        <label for="scenario-select">⚡ Cenários de Simulação (SP)</label>
+        <select id="scenario-select" class="scenario-select">
+          <option value="">-- Personalizado (preencher manualmente) --</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="origin">Origem (Ponto A)</label>
+        <div class="autocomplete">
+          <input type="text" id="origin" autocomplete="off" placeholder="Ex: Av. Paulista, 1000">
+          <ul class="suggestions" id="origin-suggestions"></ul>
+        </div>
+      </div>
+
+      <!-- Paradas intermediárias (roteamento de múltiplas paradas / TSP) -->
+      <div class="section-card" id="waypoints-card">
+        <div class="section-card-title">
+          <span>Paradas Intermediárias</span>
+          <span class="badge-count wp" id="wp-count">0 paradas</span>
+        </div>
+        <div class="wp-list" id="wp-list"></div>
+        <div class="mode-switch">
+          <button id="btn-add-wp" class="mode-btn" title="Adicionar um campo de parada">➕ Adicionar parada</button>
+          <button id="mode-waypoint" class="mode-btn" title="Clique no mapa para marcar paradas">📍 Marcar no mapa</button>
+        </div>
+        <div class="wp-hint">A ordem das paradas é otimizada automaticamente (menor custo considerando os alagamentos).</div>
+      </div>
+
+      <div class="form-group">
+        <label for="destination">Destino (Ponto B)</label>
+        <div class="autocomplete">
+          <input type="text" id="destination" autocomplete="off" placeholder="Ex: Praça da Sé">
+          <ul class="suggestions" id="destination-suggestions"></ul>
+        </div>
+      </div>
+
+      <!-- Seção de Áreas de Alagamento Personalizáveis -->
+      <div class="section-card">
+        <div class="section-card-title">
+          <span>Clima e Áreas de Alagamento</span>
+          <span class="badge-count" id="areas-count">0 áreas</span>
+        </div>
+
+        <!-- Slider de Intensidade de Chuva (mm/h) -->
+        <div class="slider-container">
+          <div class="slider-header">
+            <span>Intensidade da chuva:</span>
+            <span class="rain-value" id="rain-val">0 mm/h (Sem chuva)</span>
+          </div>
+          <input type="range" id="rain-intensity" class="rain-slider" min="0" max="80" step="5" value="0">
+        </div>
+
+        <!-- Seletor de Modo -->
+        <div class="mode-switch">
+          <button id="mode-draw" class="mode-btn active" title="Clique e arraste no mapa para desenhar uma área de alagamento">
+            ⭕ Desenhar Área
+          </button>
+          <button id="mode-pan" class="mode-btn" title="Navegar e dar zoom livremente no mapa">
+            🖐️ Navegar
+          </button>
+        </div>
+
+        <!-- Slider de Raio Padrão / Rápido -->
+        <div class="slider-container">
+          <div class="slider-header">
+            <span>Raio padrão / clique:</span>
+            <span class="slider-value" id="radius-val">200 m</span>
+          </div>
+          <input type="range" id="default-radius" min="50" max="1000" step="25" value="200">
+        </div>
+
+        <div class="instruction-hint">
+          💡 <b>Clique e arraste</b> no mapa para indicar o tamanho exato da área de alagamento a ser evitada. Você também pode arrastar o ponto na borda para redimensionar!
+        </div>
+
+        <!-- Lista de Áreas Cadastradas -->
+        <div class="areas-list" id="areas-list" style="display: none;"></div>
+
+        <button id="btn-clear-floods" class="btn-secondary" style="display: none;">
+          Limpar todas as áreas
+        </button>
+      </div>
+
+      <button id="btn-calc" class="btn-primary">
+        <span>🚀 Calcular Rotas</span>
+      </button>
+
+      <div id="status"></div>
+      <ul id="warnings"></ul>
+      <div id="results"></div>
+
+      <!-- Legenda -->
+      <div class="legend">
+        <div class="legend-title">Legenda das Rotas</div>
+        <div class="legend-item">
+          <span class="swatch" style="background:#dc2626;"></span>
+          <span><b>Rota Clássica:</b> ignora o alagamento</span>
+        </div>
+        <div class="legend-item">
+          <span class="swatch" style="background:#16a34a;"></span>
+          <span><b>Dijkstra Climático:</b> desvia da área</span>
+        </div>
+        <div class="legend-item">
+          <span class="swatch" style="background:#2563eb;"></span>
+          <span><b>A* Climático:</b> desvio otimizado</span>
+        </div>
+        <div class="legend-item">
+          <span class="wp-num" style="width:18px;height:18px;font-size:10px;">1</span>
+          <span><b>Paradas:</b> numeradas na ordem otimizada</span>
+        </div>
+        <div class="legend-item">
+          <span style="font-size:14px;">⭕</span>
+          <span>Área de alagamento com raio dinâmico</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mapa -->
+    <div id="map-container">
+      <div class="map-floating-controls">
+        <button id="btn-toggle-sidebar" class="map-pill-btn" title="Mostrar/ocultar painel lateral">☰ Painel</button>
+        <button id="btn-radar-toggle" class="map-pill-btn" title="Exibir radar meteorológico de chuva em tempo real (RainViewer)">🌧️ Radar de Chuva Ao Vivo</button>
+      </div>
+      <div id="map" class="mode-draw"></div>
+      <div id="drawing-badge" class="drawing-badge-tooltip">Raio: 200 m</div>
+      <div id="map-context-menu">
+        <button type="button" class="ctx-item" id="ctx-set-origin">🟢 Definir como Origem (Ponto A)</button>
+        <button type="button" class="ctx-item" id="ctx-set-dest">🔴 Definir como Destino (Ponto B)</button>
+        <button type="button" class="ctx-item" id="ctx-add-wp">🟠 Adicionar Parada Intermediária aqui</button>
+        <button type="button" class="ctx-item" id="ctx-add-flood">⭕ Criar Área de Alagamento aqui</button>
+      </div>
+      <div id="loading">
+        <div class="spinner"></div>
+        <div class="loading-text">Calculando rotas...</div>
+        <div class="loading-sub">Analisando ruas bloqueadas e processando algoritmos Dijkstra e A*</div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    // --- Inicialização do Mapa e Camadas ---
+    const osmLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '© OpenStreetMap contributors'
+    });
+    const cartoLight = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+      maxZoom: 19,
+      attribution: '© OpenStreetMap © CARTO'
+    });
+    const cartoDark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+      maxZoom: 19,
+      attribution: '© OpenStreetMap © CARTO'
+    });
+
+    const map = L.map('map', {
+      center: [-23.5505, -46.6333],
+      zoom: 13,
+      zoomControl: true,
+      layers: [osmLayer]
+    });
+
+    L.control.layers(
+      {
+        'OpenStreetMap Padrão': osmLayer,
+        'Mapa Claro (Carto Positron)': cartoLight,
+        'Mapa Escuro (Carto Dark)': cartoDark
+      },
+      {},
+      { position: 'topright' }
+    ).addTo(map);
+
+    // Estado da Aplicação
+    let currentMode = 'draw'; // 'draw' | 'pan' | 'waypoint'
+    let floodAreas = [];     // Lista de áreas: { id, lat, lng, radius, circle, centerMarker, handleMarker }
+    let areaIdCounter = 1;
+    let routeLayers = [];
+    let originMarker = null;
+    let destMarker = null;
+    let lastActiveRouteExport = null; // { name, coords, stops, distance_m, time_s }
+    let radarTileLayer = null;
+    let radarActive = false;
+    let scenariosCache = [];
+    const selected = { origin: null, destination: null };
+
+    // Elementos da Interface
+    const sidebarEl = document.getElementById('sidebar');
+    const mapEl = document.getElementById('map');
+    const drawingBadge = document.getElementById('drawing-badge');
+    const modeDrawBtn = document.getElementById('mode-draw');
+    const modePanBtn = document.getElementById('mode-pan');
+    const defaultRadiusSlider = document.getElementById('default-radius');
+    const radiusValDisplay = document.getElementById('radius-val');
+    const rainSlider = document.getElementById('rain-intensity');
+    const rainValDisplay = document.getElementById('rain-val');
+    const scenarioSelect = document.getElementById('scenario-select');
+    const areasCountBadge = document.getElementById('areas-count');
+    const areasListEl = document.getElementById('areas-list');
+    const btnClearFloods = document.getElementById('btn-clear-floods');
+    const btnCalc = document.getElementById('btn-calc');
+    const statusEl = document.getElementById('status');
+    const resultsEl = document.getElementById('results');
+    const warningsEl = document.getElementById('warnings');
+    const modeWpBtn = document.getElementById('mode-waypoint');
+    const loadingEl = document.getElementById('loading');
+    const btnToggleSidebar = document.getElementById('btn-toggle-sidebar');
+    const btnRadarToggle = document.getElementById('btn-radar-toggle');
+
+    // Alternar barra lateral (responsivo / tela cheia)
+    btnToggleSidebar.addEventListener('click', () => {
+      sidebarEl.classList.toggle('collapsed');
+      setTimeout(() => map.invalidateSize(), 150);
+    });
+
+    // Radar meteorológico em tempo real (RainViewer API)
+    btnRadarToggle.addEventListener('click', async () => {
+      if (radarActive) {
+        if (radarTileLayer) map.removeLayer(radarTileLayer);
+        radarActive = false;
+        btnRadarToggle.classList.remove('active');
+        return;
+      }
+      try {
+        btnRadarToggle.textContent = '⏳ Carregando radar...';
+        const resp = await fetch('https://api.rainviewer.com/public/weather-maps.json');
+        const data = await resp.json();
+        const past = (data.radar && data.radar.past) || [];
+        if (!past.length) throw new Error('Sem dados de radar');
+        const latest = past[past.length - 1];
+        const url = `${data.host}${latest.path}/256/{z}/{x}/{y}/2/1_1.png`;
+        if (radarTileLayer) map.removeLayer(radarTileLayer);
+        radarTileLayer = L.tileLayer(url, {
+          opacity: 0.55,
+          zIndex: 450,
+          attribution: 'Radar © RainViewer'
+        }).addTo(map);
+        radarActive = true;
+        btnRadarToggle.classList.add('active');
+      } catch (e) {
+        setStatus('Não foi possível carregar a camada de radar online.', 'error');
+      } finally {
+        btnRadarToggle.textContent = '🌧️ Radar de Chuva Ao Vivo';
+      }
+    });
+
+    // Classificação textual da intensidade de chuva (mm/h)
+    function formatRainLabel(mmh) {
+      const v = Number(mmh) || 0;
+      if (v === 0) return '0 mm/h (Sem chuva)';
+      if (v <= 10) return `${v} mm/h (Chuva fraca)`;
+      if (v <= 25) return `${v} mm/h (Chuva moderada)`;
+      if (v <= 50) return `${v} mm/h (Chuva forte)`;
+      return `${v} mm/h (Tempestade severa)`;
+    }
+
+    rainSlider.addEventListener('input', (e) => {
+      rainValDisplay.textContent = formatRainLabel(e.target.value);
+    });
+
+    // Carregar cenários históricos de São Paulo (/api/scenarios)
+    (async function loadPresetScenarios() {
+      try {
+        const resp = await fetch('/api/scenarios');
+        if (!resp.ok) return;
+        const data = await resp.json();
+        scenariosCache = data.scenarios || [];
+        scenariosCache.forEach(sc => {
+          const opt = document.createElement('option');
+          opt.value = sc.id;
+          opt.textContent = sc.name;
+          scenarioSelect.appendChild(opt);
+        });
+      } catch (e) {
+        // Silencioso caso offline
+      }
+    })();
+
+    scenarioSelect.addEventListener('change', () => {
+      const sc = scenariosCache.find(s => s.id === scenarioSelect.value);
+      if (!sc) return;
+
+      // 1. Origem e Destino
+      document.getElementById('origin').value = sc.origin.label;
+      selected.origin = { lat: sc.origin.lat, lon: sc.origin.lon };
+      document.getElementById('destination').value = sc.destination.label;
+      selected.destination = { lat: sc.destination.lat, lon: sc.destination.lon };
+
+      // 2. Paradas intermediárias
+      waypoints.slice().forEach(wp => removeWaypoint(wp.id));
+      (sc.waypoints || []).forEach(w => {
+        const wp = addWaypointRow();
+        if (wp) {
+          wp.input.value = w.label;
+          selected[wp.key] = { lat: w.lat, lon: w.lon };
+        }
+      });
+      refreshWaypoints();
+
+      // 3. Intensidade da chuva e áreas de alagamento
+      rainSlider.value = sc.rain_mmh || 0;
+      rainValDisplay.textContent = formatRainLabel(rainSlider.value);
+
+      btnClearFloods.click();
+      (sc.flood_areas || []).forEach(a => createFloodArea(a.lat, a.lon, a.radius));
+
+      setStatus(`Cenário "${sc.name}" carregado. Calculando rota...`, 'ok');
+      btnCalc.click();
+    });
+
+    // Atualização do slider de raio padrão
+    defaultRadiusSlider.addEventListener('input', (e) => {
+      radiusValDisplay.textContent = e.target.value + ' m';
+    });
+
+    // Alternador de Modos ('draw' | 'pan' | 'waypoint')
+    modeDrawBtn.addEventListener('click', () => setMode('draw'));
+    modePanBtn.addEventListener('click', () => setMode('pan'));
+    modeWpBtn.addEventListener('click', () => setMode(currentMode === 'waypoint' ? 'pan' : 'waypoint'));
+
+    function setMode(mode) {
+      currentMode = mode;
+      modeDrawBtn.classList.toggle('active', mode === 'draw');
+      modePanBtn.classList.toggle('active', mode === 'pan');
+      modeWpBtn.classList.toggle('active', mode === 'waypoint');
+      mapEl.classList.toggle('mode-draw', mode === 'draw' || mode === 'waypoint');
+    }
+
+    // --- Geometria Auxiliar: calcula ponto a leste a partir do raio em metros ---
+    function getEastPoint(lat, lng, radiusMeters) {
+      const dLng = radiusMeters / (111320.0 * Math.cos(lat * Math.PI / 180.0));
+      return [lat, lng + dLng];
+    }
+
+    // --- Desenho Interativo por Clique e Arrasto no Mapa ---
+    let isMouseDown = false;
+    let drawCenter = null;
+    let tempCircle = null;
+
+    map.on('mousedown', (e) => {
+      if (currentMode !== 'draw') return;
+      // Não desenha se clicou sobre um marcador ou controle interativo existente
+      if (e.originalEvent.target.closest('.leaflet-marker-icon, .leaflet-popup, .handle-dot, .area-badge-icon')) {
+        return;
+      }
+
+      isMouseDown = true;
+      drawCenter = e.latlng;
+      map.dragging.disable();
+
+      const initialRadius = 1;
+      tempCircle = L.circle(drawCenter, {
+        radius: initialRadius,
+        color: '#dc2626',
+        dashArray: '6, 6',
+        fillColor: '#dc2626',
+        fillOpacity: 0.28,
+        weight: 2
+      }).addTo(map);
+
+      drawingBadge.style.display = 'block';
+      updateDrawingBadge(e.originalEvent.clientX, e.originalEvent.clientY, initialRadius);
+    });
+
+    map.on('mousemove', (e) => {
+      if (!isMouseDown || !drawCenter || !tempCircle) return;
+      const currentRadius = Math.max(10, Math.round(drawCenter.distanceTo(e.latlng)));
+      tempCircle.setRadius(currentRadius);
+      updateDrawingBadge(e.originalEvent.clientX, e.originalEvent.clientY, currentRadius);
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (!isMouseDown) return;
+      isMouseDown = false;
+      map.dragging.enable();
+      drawingBadge.style.display = 'none';
+
+      if (!drawCenter) return;
+
+      const mousePoint = map.mouseEventToLatLng(e);
+      const draggedDistance = Math.round(drawCenter.distanceTo(mousePoint));
+
+      if (tempCircle) {
+        map.removeLayer(tempCircle);
+        tempCircle = null;
+      }
+
+      const defaultR = parseInt(defaultRadiusSlider.value, 10) || 200;
+      // Se arrastou menos de 15 metros, assume clique simples e usa o raio padrão
+      const finalRadius = draggedDistance >= 15 ? draggedDistance : defaultR;
+
+      createFloodArea(drawCenter.lat, drawCenter.lng, finalRadius);
+      drawCenter = null;
+    });
+
+    function updateDrawingBadge(clientX, clientY, radiusMeters) {
+      drawingBadge.style.left = clientX + 'px';
+      drawingBadge.style.top = clientY + 'px';
+      drawingBadge.textContent = 'Raio: ' + radiusMeters + ' m';
+    }
+
+    // --- Severidade Operacional de Alagamento (padrão CGE-SP / Defesa Civil) ---
+    const SEVERITY_META = {
+      transitavel:   { color: '#f59e0b', icon: '🟡', label: 'Transitável (atenção)' },
+      intransitavel: { color: '#dc2626', icon: '🔴', label: 'Intransitável (alagado)' },
+      interditado:   { color: '#7f1d1d', icon: '⛔', label: 'Interdição Total (bloqueado)' }
+    };
+
+    const floodedSegmentsLayer = L.layerGroup().addTo(map);
+
+    function drawFloodedSegments(segments) {
+      floodedSegmentsLayer.clearLayers();
+      if (!segments || !segments.length) return;
+      segments.forEach(seg => {
+        L.polyline(seg, {
+          color: '#b91c1c',
+          weight: 3,
+          opacity: 0.65,
+          dashArray: '4, 5'
+        }).bindTooltip('Via impactada pelo alagamento').addTo(floodedSegmentsLayer);
+      });
+    }
+
+    // --- Menu de Contexto (Botão Direito no Mapa) ---
+    const ctxMenu = document.getElementById('map-context-menu');
+    let ctxLatLng = null;
+
+    map.on('contextmenu', (e) => {
+      ctxLatLng = e.latlng;
+      const rect = mapEl.getBoundingClientRect();
+      const x = Math.min(e.originalEvent.clientX - rect.left, rect.width - 225);
+      const y = Math.min(e.originalEvent.clientY - rect.top, rect.height - 165);
+      ctxMenu.style.left = Math.max(8, x) + 'px';
+      ctxMenu.style.top = Math.max(8, y) + 'px';
+      ctxMenu.classList.add('open');
+    });
+
+    document.addEventListener('click', () => ctxMenu.classList.remove('open'));
+    map.on('movestart zoomstart', () => ctxMenu.classList.remove('open'));
+
+    document.getElementById('ctx-set-origin').addEventListener('click', () => {
+      if (!ctxLatLng) return;
+      document.getElementById('origin').value = `Ponto no mapa (${ctxLatLng.lat.toFixed(5)}, ${ctxLatLng.lng.toFixed(5)})`;
+      selected.origin = { lat: ctxLatLng.lat, lon: ctxLatLng.lng };
+      if (selected.destination || document.getElementById('destination').value.trim()) btnCalc.click();
+    });
+
+    document.getElementById('ctx-set-dest').addEventListener('click', () => {
+      if (!ctxLatLng) return;
+      document.getElementById('destination').value = `Ponto no mapa (${ctxLatLng.lat.toFixed(5)}, ${ctxLatLng.lng.toFixed(5)})`;
+      selected.destination = { lat: ctxLatLng.lat, lon: ctxLatLng.lng };
+      if (selected.origin || document.getElementById('origin').value.trim()) btnCalc.click();
+    });
+
+    document.getElementById('ctx-add-wp').addEventListener('click', () => {
+      if (!ctxLatLng) return;
+      const wp = addWaypointRow();
+      if (!wp) return;
+      wp.input.value = `Ponto no mapa (${ctxLatLng.lat.toFixed(5)}, ${ctxLatLng.lng.toFixed(5)})`;
+      selected[wp.key] = { lat: ctxLatLng.lat, lon: ctxLatLng.lng };
+      refreshWaypoints();
+    });
+
+    document.getElementById('ctx-add-flood').addEventListener('click', () => {
+      if (!ctxLatLng) return;
+      const defaultR = parseInt(defaultRadiusSlider.value, 10) || 200;
+      createFloodArea(ctxLatLng.lat, ctxLatLng.lng, defaultR, 'intransitavel');
+    });
+
+    // --- Criação e Gerenciamento de Área de Alagamento ---
+    function createFloodArea(lat, lng, radius, severity = 'intransitavel') {
+      const areaId = areaIdCounter++;
+      const sevKey = SEVERITY_META[severity] ? severity : 'intransitavel';
+      const meta = SEVERITY_META[sevKey];
+
+      // 1. Círculo da área
+      const circle = L.circle([lat, lng], {
+        radius: radius,
+        color: meta.color,
+        fillColor: meta.color,
+        fillOpacity: 0.25,
+        weight: 2
+      }).addTo(map);
+
+      // 2. Marcador Central (Badge com raio)
+      const centerMarker = L.marker([lat, lng], {
+        draggable: true,
+        icon: L.divIcon({
+          className: 'area-center-marker',
+          html: `<div class="area-badge-icon" id="badge-${areaId}" style="background:${meta.color}">${meta.icon} ${radius}m</div>`,
+          iconSize: [64, 24],
+          iconAnchor: [32, 12]
+        })
+      }).addTo(map);
+
+      // 3. Alça de Redimensionamento na borda
+      const handlePos = getEastPoint(lat, lng, radius);
+      const handleMarker = L.marker(handlePos, {
+        draggable: true,
+        icon: L.divIcon({
+          className: 'area-handle-marker',
+          html: `<div class="handle-dot" title="Arraste para redimensionar o raio desta área"></div>`,
+          iconSize: [16, 16],
+          iconAnchor: [8, 8]
+        })
+      }).addTo(map);
+
+      const areaObj = {
+        id: areaId,
+        lat: lat,
+        lng: lng,
+        radius: radius,
+        severity: sevKey,
+        circle: circle,
+        centerMarker: centerMarker,
+        handleMarker: handleMarker
+      };
+
+      // Arrastar centro: move a área toda
+      centerMarker.on('drag', (ev) => {
+        const newPos = ev.latlng;
+        areaObj.lat = newPos.lat;
+        areaObj.lng = newPos.lng;
+        circle.setLatLng(newPos);
+        handleMarker.setLatLng(getEastPoint(newPos.lat, newPos.lng, areaObj.radius));
+      });
+
+      // Arrastar alça na borda: redimensiona o raio em tempo real
+      handleMarker.on('drag', (ev) => {
+        const centerLatLng = L.latLng(areaObj.lat, areaObj.lng);
+        const newRadius = Math.max(25, Math.round(centerLatLng.distanceTo(ev.latlng)));
+        areaObj.radius = newRadius;
+        circle.setRadius(newRadius);
+        updateAreaBadge(areaObj);
+      });
+
+      handleMarker.on('dragend', () => {
+        handleMarker.setLatLng(getEastPoint(areaObj.lat, areaObj.lng, areaObj.radius));
+        renderAreasList();
+      });
+
+      const buildPopupHtml = () => `
+        <div class="area-popup">
+          <h4>Área de Alagamento #${areaId}</h4>
+          <label>Severidade:</label>
+          <select id="pop-sev-${areaId}">
+            <option value="transitavel" ${areaObj.severity === 'transitavel' ? 'selected' : ''}>🟡 Transitável (atenção)</option>
+            <option value="intransitavel" ${areaObj.severity === 'intransitavel' ? 'selected' : ''}>🔴 Intransitável (alagado)</option>
+            <option value="interditado" ${areaObj.severity === 'interditado' ? 'selected' : ''}>⛔ Interdição Total (bloqueio)</option>
+          </select>
+          <label>Raio: <b id="pop-val-${areaId}">${areaObj.radius} m</b></label>
+          <input type="range" id="pop-slider-${areaId}" min="50" max="1500" step="25" value="${areaObj.radius}" style="width:100%; accent-color:#dc2626;">
+          <button class="popup-btn-del" onclick="removeFloodArea(${areaId})">🗑️ Excluir Área</button>
+        </div>
+      `;
+
+      circle.bindPopup(buildPopupHtml);
+      centerMarker.bindPopup(buildPopupHtml);
+
+      const attachPopupEvents = () => {
+        const slider = document.getElementById(`pop-slider-${areaId}`);
+        const valLabel = document.getElementById(`pop-val-${areaId}`);
+        const sevSelect = document.getElementById(`pop-sev-${areaId}`);
+        if (slider) {
+          slider.addEventListener('input', (e) => {
+            const r = parseInt(e.target.value, 10);
+            valLabel.textContent = r + ' m';
+            areaObj.radius = r;
+            circle.setRadius(r);
+            handleMarker.setLatLng(getEastPoint(areaObj.lat, areaObj.lng, r));
+            updateAreaBadge(areaObj);
+            renderAreasList();
+          });
+        }
+        if (sevSelect) {
+          sevSelect.addEventListener('change', (e) => {
+            areaObj.severity = e.target.value;
+            const m = SEVERITY_META[areaObj.severity] || SEVERITY_META.intransitavel;
+            circle.setStyle({ color: m.color, fillColor: m.color });
+            updateAreaBadge(areaObj);
+            renderAreasList();
+          });
+        }
+      };
+
+      circle.on('popupopen', attachPopupEvents);
+      centerMarker.on('popupopen', attachPopupEvents);
+
+      floodAreas.push(areaObj);
+      renderAreasList();
+    }
+
+    function updateAreaBadge(areaObj) {
+      const el = document.getElementById(`badge-${areaObj.id}`);
+      const m = SEVERITY_META[areaObj.severity] || SEVERITY_META.intransitavel;
+      if (el) {
+        el.style.background = m.color;
+        el.textContent = `${m.icon} ${areaObj.radius}m`;
+      }
+    }
+
+    window.removeFloodArea = function(areaId) {
+      const idx = floodAreas.findIndex(a => a.id === areaId);
+      if (idx !== -1) {
+        const a = floodAreas[idx];
+        map.removeLayer(a.circle);
+        map.removeLayer(a.centerMarker);
+        map.removeLayer(a.handleMarker);
+        floodAreas.splice(idx, 1);
+        renderAreasList();
+      }
+    };
+
+    btnClearFloods.addEventListener('click', () => {
+      floodAreas.forEach(a => {
+        map.removeLayer(a.circle);
+        map.removeLayer(a.centerMarker);
+        map.removeLayer(a.handleMarker);
+      });
+      floodAreas = [];
+      floodedSegmentsLayer.clearLayers();
+      renderAreasList();
+    });
+
+    function renderAreasList() {
+      areasCountBadge.textContent = `${floodAreas.length} área${floodAreas.length === 1 ? '' : 's'}`;
+      if (floodAreas.length === 0) {
+        areasListEl.style.display = 'none';
+        btnClearFloods.style.display = 'none';
+        areasListEl.innerHTML = '';
+        return;
+      }
+
+      areasListEl.style.display = 'flex';
+      btnClearFloods.style.display = 'block';
+      areasListEl.innerHTML = '';
+
+      floodAreas.forEach(a => {
+        const m = SEVERITY_META[a.severity] || SEVERITY_META.intransitavel;
+        const item = document.createElement('div');
+        item.className = 'area-item';
+        item.innerHTML = `
+          <div class="area-item-info">
+            <span>${m.icon}</span>
+            <span>Área #${a.id}: <b>${a.radius} m</b></span>
+          </div>
+          <div class="area-item-actions">
+            <button class="btn-icon-zoom" title="Centralizar mapa nesta área" onclick="zoomToArea(${a.id})">🔍</button>
+            <button class="btn-icon-del" title="Excluir área" onclick="removeFloodArea(${a.id})">✕</button>
+          </div>
+        `;
+        areasListEl.appendChild(item);
+      });
+    }
+
+    window.zoomToArea = function(areaId) {
+      const a = floodAreas.find(x => x.id === areaId);
+      if (a) {
+        map.flyTo([a.lat, a.lng], 15);
+        a.circle.openPopup();
+      }
+    };
+
+    // --- Paradas Intermediárias (multi-stop / TSP) ---
+    const MAX_WAYPOINTS = 15; // mesmo limite do servidor
+    let waypoints = [];      // { id, key, row, input }
+    let wpIdCounter = 1;
+    const wpListEl = document.getElementById('wp-list');
+    const wpCountBadge = document.getElementById('wp-count');
+    const wpPreviewLayer = L.layerGroup().addTo(map); // paradas antes de calcular (ordem digitada)
+    const wpResultLayer = L.layerGroup().addTo(map);  // paradas na ordem otimizada
+
+    function numberedIcon(label, color, size) {
+      return L.divIcon({
+        className: '',
+        html: `<div style="background:${color};color:#fff;width:${size}px;height:${size}px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:bold;font-size:${size > 22 ? 13 : 11}px;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3)">${label}</div>`,
+        iconSize: [size, size], iconAnchor: [size / 2, size / 2]
+      });
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function fmtDuration(seconds) {
+      const m = Math.round(seconds / 60);
+      if (m < 60) return `${m} min`;
+      return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
+    }
+
+    document.getElementById('btn-add-wp').addEventListener('click', () => {
+      const wp = addWaypointRow();
+      if (wp) wp.input.focus();
+    });
+
+    map.on('click', (e) => {
+      if (currentMode !== 'waypoint') return;
+      const wp = addWaypointRow();
+      if (!wp) return;
+      wp.input.value = `Ponto no mapa (${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)})`;
+      selected[wp.key] = { lat: e.latlng.lat, lon: e.latlng.lng };
+      refreshWaypoints();
+    });
+
+    function addWaypointRow() {
+      if (waypoints.length >= MAX_WAYPOINTS) {
+        setStatus(`No máximo ${MAX_WAYPOINTS} paradas intermediárias.`, 'error');
+        return null;
+      }
+      const id = wpIdCounter++;
+      const key = `wp${id}`;
+      const row = document.createElement('div');
+      row.className = 'wp-row';
+      row.innerHTML = `
+        <span class="wp-num"></span>
+        <div class="autocomplete">
+          <input type="text" id="wp-input-${id}" autocomplete="off" placeholder="Endereço da parada">
+          <ul class="suggestions" id="wp-suggestions-${id}"></ul>
+        </div>
+        <button class="btn-icon-del" title="Remover parada">✕</button>`;
+      wpListEl.appendChild(row);
+
+      const wp = { id, key, row, input: row.querySelector('input') };
+      selected[key] = null;
+      waypoints.push(wp);
+      setupAutocomplete(`wp-input-${id}`, `wp-suggestions-${id}`, key, refreshWaypoints);
+      row.querySelector('.btn-icon-del').addEventListener('click', () => removeWaypoint(id));
+      refreshWaypoints();
+      return wp;
+    }
+
+    function removeWaypoint(id) {
+      const idx = waypoints.findIndex(w => w.id === id);
+      if (idx === -1) return;
+      waypoints[idx].row.remove();
+      delete selected[waypoints[idx].key];
+      waypoints.splice(idx, 1);
+      refreshWaypoints();
+    }
+
+    // Renumera as linhas e redesenha os marcadores de pré-visualização (ordem digitada).
+    function refreshWaypoints() {
+      wpCountBadge.textContent = `${waypoints.length} parada${waypoints.length === 1 ? '' : 's'}`;
+      wpPreviewLayer.clearLayers();
+      waypoints.forEach((wp, i) => {
+        wp.row.querySelector('.wp-num').textContent = i + 1;
+        wp.row.classList.remove('wp-bad');
+        const pos = selected[wp.key];
+        if (pos) {
+          L.marker([pos.lat, pos.lon], { icon: numberedIcon(i + 1, '#f97316', 22), opacity: 0.85 })
+            .bindTooltip(`Parada ${i + 1}`).addTo(wpPreviewLayer);
+        }
+      });
+    }
+
+    // Destaca em vermelho as paradas que o servidor apontou como inacessíveis ("Parada N").
+    function highlightUnreachable(labels) {
+      waypoints.forEach((wp, i) => {
+        wp.row.classList.toggle('wp-bad', labels.includes(`Parada ${i + 1}`));
+      });
+    }
+
+    function collectWaypoints() {
+      return waypoints.map(wp => selected[wp.key]
+        ? { lat: selected[wp.key].lat, lon: selected[wp.key].lon }
+        : { address: wp.input.value.trim() });
+    }
+
+    function setWarnings(list) {
+      warningsEl.innerHTML = (list || []).map(w => `<li>${escapeHtml(w)}</li>`).join('');
+      warningsEl.classList.toggle('show', !!(list && list.length));
+    }
+
+    function renderItineraryHtml(itinerary) {
+      if (!itinerary || !itinerary.length) return '';
+      const items = itinerary.map(step => {
+        const dStr = step.distance_m >= 1000
+          ? `${(step.distance_m / 1000).toFixed(2)} km`
+          : `${Math.round(step.distance_m)} m`;
+        return `<li><b>${escapeHtml(step.street)}</b> <span class="itinerary-dist">(${dStr})</span></li>`;
+      }).join('');
+      return `
+        <details class="itinerary-box">
+          <summary>🧭 Itinerário por Vias (${itinerary.length} trechos)</summary>
+          <ol class="itinerary-list">${items}</ol>
+        </details>`;
+    }
+
+    function renderExportBarHtml() {
+      return `
+        <div class="export-bar">
+          <button type="button" class="btn-export" onclick="exportRouteGPX()">📥 Baixar GPX (GPS)</button>
+          <button type="button" class="btn-export" onclick="exportRouteGeoJSON()">📥 Baixar GeoJSON</button>
+        </div>`;
+    }
+
+    function downloadTextFile(filename, content, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    window.exportRouteGPX = function() {
+      if (!lastActiveRouteExport || !lastActiveRouteExport.coords) return;
+      const { name, coords, stops } = lastActiveRouteExport;
+      const wpts = (stops || []).map(s =>
+        `  <wpt lat="${s.lat}" lon="${s.lon}"><name>${escapeHtml(s.label)}</name></wpt>`
+      ).join('\n');
+      const trkpts = coords.map(([lat, lon]) =>
+        `      <trkpt lat="${lat}" lon="${lon}"></trkpt>`
+      ).join('\n');
+      const gpx = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Roteamento Climático CEMADEN" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><name>${escapeHtml(name)}</name></metadata>
+${wpts}
+  <trk>
+    <name>${escapeHtml(name)}</name>
+    <trkseg>
+${trkpts}
+    </trkseg>
+  </trk>
+</gpx>`;
+      downloadTextFile('rota_climatica_cemaden.gpx', gpx, 'application/gpx+xml');
+    };
+
+    window.exportRouteGeoJSON = function() {
+      if (!lastActiveRouteExport || !lastActiveRouteExport.coords) return;
+      const { name, coords, stops, distance_m, time_s } = lastActiveRouteExport;
+      const features = [
+        {
+          type: 'Feature',
+          properties: { name, distance_m, time_s },
+          geometry: {
+            type: 'LineString',
+            coordinates: coords.map(([lat, lon]) => [lon, lat])
+          }
+        }
+      ];
+      (stops || []).forEach(s => {
+        features.push({
+          type: 'Feature',
+          properties: { label: s.label, type: s.type, order: s.order },
+          geometry: { type: 'Point', coordinates: [s.lon, s.lat] }
+        });
+      });
+      const geojson = JSON.stringify({ type: 'FeatureCollection', features }, null, 2);
+      downloadTextFile('rota_climatica_cemaden.geojson', geojson, 'application/geo+json');
+    };
+
+    async function runMultiStop(originPayload, destPayload, floodAreasPayload, wpPayload, rainMmh) {
+      const resp = await fetch('/api/multistop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          origin: originPayload,
+          destination: destPayload,
+          waypoints: wpPayload,
+          flood_areas: floodAreasPayload,
+          rain_mmh: rainMmh
+        })
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        setStatus(data.error || 'Erro ao calcular a rota.', 'error');
+        highlightUnreachable(data.unreachable_stops || []);
+        return;
+      }
+      drawMultiStopResult(data);
+      const how = data.method === 'exact' ? 'solução exata (Held-Karp)' : 'heurística híbrida + 2-opt';
+      setStatus(`Rota otimizada com ${data.visit_order.length} parada(s) (${how}).`, 'ok');
+      setWarnings(data.warnings);
+    }
+
+    function attachDragOriginDest(marker, kind) {
+      marker.on('dragend', (ev) => {
+        const p = ev.target.getLatLng();
+        if (kind === 'origin') {
+          document.getElementById('origin').value = `Ponto no mapa (${p.lat.toFixed(5)}, ${p.lng.toFixed(5)})`;
+          selected.origin = { lat: p.lat, lon: p.lng };
+        } else {
+          document.getElementById('destination').value = `Ponto no mapa (${p.lat.toFixed(5)}, ${p.lng.toFixed(5)})`;
+          selected.destination = { lat: p.lat, lon: p.lng };
+        }
+        btnCalc.click();
+      });
+    }
+
+    function drawMultiStopResult(data) {
+      clearRoutes();
+      wpPreviewLayer.clearLayers();
+      drawFloodedSegments(data.flooded_segments);
+
+      // Se houver rota ingênua (sem desvio de alagamento), desenha tracejada em vermelho para comparação
+      if (data.route.naive_coords && data.route.naive_coords.length > 1) {
+        const naiveLine = L.polyline(data.route.naive_coords, {
+          color: '#dc2626',
+          weight: 4,
+          opacity: 0.65,
+          dashArray: '7, 7'
+        }).addTo(map).bindTooltip('Rota Clássica (cruzaria alagamentos)');
+        routeLayers.push(naiveLine);
+      }
+
+      const line = L.polyline(data.route.coords, { color: '#2563eb', weight: 5, opacity: 0.92 })
+        .addTo(map).bindTooltip('Rota Multi-Paradas Otimizada (desvio climático)');
+      routeLayers.push(line);
+
+      data.stops.forEach(s => {
+        const pos = [s.lat, s.lon];
+        if (s.type === 'origin') {
+          originMarker = L.marker(pos, { draggable: true, icon: numberedIcon('A', '#16a34a', 24) })
+            .addTo(map).bindPopup('<b>Origem</b> (arraste para mover)');
+          attachDragOriginDest(originMarker, 'origin');
+        } else if (s.type === 'destination') {
+          destMarker = L.marker(pos, { draggable: true, icon: numberedIcon('B', '#dc2626', 24) })
+            .addTo(map).bindPopup('<b>Destino</b> (arraste para mover)');
+          attachDragOriginDest(destMarker, 'destination');
+        } else {
+          L.marker(pos, { icon: numberedIcon(s.order, '#f97316', 26) })
+            .bindPopup(`<b>${s.order}ª parada</b><br>informada como parada #${s.input_index}`)
+            .addTo(wpResultLayer);
+        }
+      });
+
+      lastActiveRouteExport = {
+        name: 'Rota Multi-Paradas Otimizada (CEMADEN)',
+        coords: data.route.coords,
+        stops: data.stops,
+        distance_m: data.route.distance_m,
+        time_s: data.route.time_s
+      };
+
+      const group = L.featureGroup([line, originMarker, destMarker, ...wpResultLayer.getLayers()]);
+      map.fitBounds(group.getBounds().pad(0.12));
+      renderMultiStopResults(data);
+    }
+
+    function renderMultiStopResults(data) {
+      const r = data.route;
+      const order = data.stops
+        .filter(s => s.type === 'waypoint')
+        .map(s => `<b>${s.order}º</b> ${escapeHtml(s.label)}`);
+      const legRows = data.legs.map(l => {
+        const cls = l.flooded_crossed > 0 ? 'bad' : 'good';
+        const badge = l.flooded_crossed > 0 ? `⚠️ ${l.flooded_crossed}` : '✓ 0';
+        return `
+          <tr>
+            <td>${escapeHtml(l.from)} → ${escapeHtml(l.to)}</td>
+            <td>${(l.distance_m / 1000).toFixed(2)} km</td>
+            <td>${fmtDuration(l.time_s)}</td>
+            <td><span class="flood-badge ${cls}">${badge}</span></td>
+          </tr>`;
+      }).join('');
+
+      resultsEl.innerHTML = `
+        <div class="summary-grid">
+          <div class="summary-card"><span class="summary-label">Tempo</span><span class="summary-value">${fmtDuration(r.time_s)}</span></div>
+          <div class="summary-card"><span class="summary-label">Distância</span><span class="summary-value">${(r.distance_m / 1000).toFixed(2)} km</span></div>
+          <div class="summary-card"><span class="summary-label">Desviados</span><span class="summary-value">${r.flooded_avoided}</span></div>
+        </div>
+        <div class="order-line">Origem → ${order.length ? order.join(' → ') + ' → ' : ''}Destino</div>
+        <table class="results-table">
+          <thead><tr><th>Trecho</th><th>Dist.</th><th>Tempo</th><th>Alag.</th></tr></thead>
+          <tbody>${legRows}</tbody>
+        </table>
+        ${renderItineraryHtml(r.itinerary)}
+        ${renderExportBarHtml()}
+        <div class="results-note">Tempo estimado considerando hierarquia viária e chuva (${data.rain_mmh || 0} mm/h).</div>`;
+    }
+
+    // --- Autocomplete de Endereços (/api/search) ---
+    function setupAutocomplete(inputId, listId, key, onChange) {
+      const input = document.getElementById(inputId);
+      const list = document.getElementById(listId);
+      let timer = null;
+
+      const closeList = () => { list.classList.remove('open'); list.innerHTML = ''; };
+
+      input.addEventListener('input', () => {
+        selected[key] = null;
+        if (onChange) onChange();
+        const q = input.value.trim();
+        clearTimeout(timer);
+        if (q.length < 3) { closeList(); return; }
+
+        list.classList.add('open');
+        list.innerHTML = '<li class="loading">Buscando endereço...</li>';
+        timer = setTimeout(async () => {
+          try {
+            const resp = await fetch('/api/search?q=' + encodeURIComponent(q));
+            const data = await resp.json();
+            renderSuggestions(data.results || []);
+          } catch (e) {
+            list.innerHTML = '<li class="empty">Erro ao conectar na busca.</li>';
+          }
+        }, 350);
+      });
+
+      function renderSuggestions(results) {
+        if (!results.length) {
+          list.innerHTML = '<li class="empty">Nenhum endereço encontrado em SP.</li>';
+          return;
+        }
+        list.innerHTML = '';
+        results.forEach(r => {
+          const li = document.createElement('li');
+          li.textContent = r.label;
+          li.addEventListener('click', () => {
+            input.value = r.label;
+            selected[key] = { lat: r.lat, lon: r.lon };
+            closeList();
+            if (onChange) onChange();
+          });
+          list.appendChild(li);
+        });
+      }
+
+      document.addEventListener('click', (e) => {
+        if (!input.contains(e.target) && !list.contains(e.target)) closeList();
+      });
+    }
+
+    setupAutocomplete('origin', 'origin-suggestions', 'origin');
+    setupAutocomplete('destination', 'destination-suggestions', 'destination');
+
+    // --- Cálculo e Desenho das Rotas ---
+    btnCalc.addEventListener('click', async () => {
+      const origin = document.getElementById('origin').value.trim();
+      const destination = document.getElementById('destination').value.trim();
+      const rainMmh = Number(rainSlider.value) || 0;
+
+      if (!origin || !destination) {
+        setStatus('Preencha os endereços de origem e destino.', 'error');
+        return;
+      }
+
+      const floodAreasPayload = floodAreas.map(a => ({
+        lat: a.lat,
+        lon: a.lng,
+        radius: a.radius,
+        severity: a.severity || 'intransitavel'
+      }));
+
+      const originPayload = selected.origin
+        ? { lat: selected.origin.lat, lon: selected.origin.lon }
+        : { address: origin };
+      const destPayload = selected.destination
+        ? { lat: selected.destination.lat, lon: selected.destination.lon }
+        : { address: destination };
+
+      if (waypoints.some(wp => !selected[wp.key] && !wp.input.value.trim())) {
+        setStatus('Preencha ou remova as paradas intermediárias vazias.', 'error');
+        return;
+      }
+      const multi = waypoints.length > 0;
+
+      setStatus(multi ? 'Calculando a ordem ótima das paradas...' : 'Calculando rotas e analisando alagamentos...', '');
+      setWarnings([]);
+      highlightUnreachable([]);
+      btnCalc.disabled = true;
+      showLoading(true);
+
+      try {
+        if (multi) {
+          await runMultiStop(originPayload, destPayload, floodAreasPayload, collectWaypoints(), rainMmh);
+          return;
+        }
+        const resp = await fetch('/api/route', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            origin: originPayload,
+            destination: destPayload,
+            flood_areas: floodAreasPayload,
+            rain_mmh: rainMmh,
+            flood_points: floodAreasPayload.map(a => ({ lat: a.lat, lon: a.lon }))
+          })
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          setStatus(data.error || 'Erro ao calcular a rota.', 'error');
+          return;
+        }
+        drawResult(data);
+        setWarnings(data.warnings || []);
+        const edgesMsg = data.total_flooded_edges !== undefined ? ` (${data.total_flooded_edges} trechos de rua bloqueados nas áreas demarcadas)` : '';
+        setStatus(`Rotas calculadas com sucesso!${edgesMsg}`, 'ok');
+      } catch (err) {
+        setStatus('Erro de conexão com o servidor.', 'error');
+      } finally {
+        btnCalc.disabled = false;
+        showLoading(false);
+      }
+    });
+
+    function showLoading(on) {
+      loadingEl.classList.toggle('visible', on);
+    }
+
+    function clearRoutes() {
+      routeLayers.forEach(l => map.removeLayer(l));
+      routeLayers = [];
+      wpResultLayer.clearLayers();
+      floodedSegmentsLayer.clearLayers();
+      if (originMarker) { map.removeLayer(originMarker); originMarker = null; }
+      if (destMarker) { map.removeLayer(destMarker); destMarker = null; }
+    }
+
+    function drawResult(data) {
+      clearRoutes();
+      drawFloodedSegments(data.flooded_segments);
+
+      const o = data.origin, d = data.destination;
+      originMarker = L.marker([o.lat, o.lon], {
+        draggable: true,
+        title: 'Origem (A) - arraste para mover',
+        icon: L.divIcon({
+          html: '<div style="background:#16a34a;color:#fff;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:bold;font-size:12px;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3)">A</div>',
+          iconSize: [24, 24], iconAnchor: [12, 12]
+        })
+      }).addTo(map).bindPopup('<b>Origem (Ponto A)</b><br>Arraste para alterar');
+      attachDragOriginDest(originMarker, 'origin');
+
+      destMarker = L.marker([d.lat, d.lon], {
+        draggable: true,
+        title: 'Destino (B) - arraste para mover',
+        icon: L.divIcon({
+          html: '<div style="background:#dc2626;color:#fff;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:bold;font-size:12px;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3)">B</div>',
+          iconSize: [24, 24], iconAnchor: [12, 12]
+        })
+      }).addTo(map).bindPopup('<b>Destino (Ponto B)</b><br>Arraste para alterar');
+      attachDragOriginDest(destMarker, 'destination');
+
+      drawRoute(data.routes.classic.coords, '#dc2626', 'Rota Clássica (ignora alagamento)', 0.00006);
+      drawRoute(data.routes.dijkstra_climate.coords, '#16a34a', 'Rota Dijkstra (desvio climático)', 0);
+      drawRoute(data.routes.astar_climate.coords, '#2563eb', 'Rota A* (desvio climático)', -0.00006);
+
+      const bestClimate = data.routes.astar_climate || data.routes.dijkstra_climate;
+      lastActiveRouteExport = {
+        name: 'Rota A* Climática (CEMADEN)',
+        coords: bestClimate.coords,
+        stops: [
+          { label: 'Origem', type: 'origin', lat: o.lat, lon: o.lon },
+          { label: 'Destino', type: 'destination', lat: d.lat, lon: d.lon }
+        ],
+        distance_m: bestClimate.distance_m,
+        time_s: bestClimate.time_s
+      };
+
+      const allLayers = routeLayers.concat([originMarker, destMarker]);
+      const group = L.featureGroup(allLayers);
+      map.fitBounds(group.getBounds().pad(0.12));
+
+      renderResultsTable(data.routes, data.rain_mmh);
+    }
+
+    function drawRoute(coords, color, label, offset) {
+      const shifted = coords.map(([lat, lon]) => [lat + offset, lon + offset]);
+      const line = L.polyline(shifted, { color, weight: 5, opacity: 0.85 })
+        .addTo(map).bindTooltip(label);
+      routeLayers.push(line);
+    }
+
+    function renderResultsTable(routes, rainMmh) {
+      const row = (name, r, color) => {
+        const isFlooded = r.flooded > 0;
+        const cls = isFlooded ? 'bad' : 'good';
+        const badge = isFlooded ? `⚠️ ${r.flooded}` : '✓ 0';
+        const timeStr = r.time_s !== undefined ? fmtDuration(r.time_s) : '-';
+        return `
+          <tr>
+            <td><span class="swatch" style="background:${color};"></span> <b>${name}</b></td>
+            <td>${(r.distance_m / 1000).toFixed(2)} km</td>
+            <td>${timeStr}</td>
+            <td><span class="flood-badge ${cls}">${badge}</span></td>
+          </tr>`;
+      };
+
+      const bestClimate = routes.astar_climate || routes.dijkstra_climate;
+
+      resultsEl.innerHTML = `
+        <table class="results-table">
+          <thead>
+            <tr><th>Rota</th><th>Dist.</th><th>Tempo</th><th>Alag.</th></tr>
+          </thead>
+          <tbody>
+            ${row('Clássica', routes.classic, '#dc2626')}
+            ${row('Dijkstra', routes.dijkstra_climate, '#16a34a')}
+            ${row('A*', routes.astar_climate, '#2563eb')}
+          </tbody>
+        </table>
+        ${renderItineraryHtml(bestClimate ? bestClimate.itinerary : [])}
+        ${renderExportBarHtml()}
+        <div class="results-note">Tempo estimado por velocidade da via e chuva (${rainMmh || 0} mm/h).</div>`;
+    }
+
+    function setStatus(msg, kind) {
+      statusEl.textContent = msg;
+      statusEl.className = kind ? `show ${kind}` : 'show';
+      if (!msg) statusEl.className = '';
+    }
+  </script>
+</body>
+</html>

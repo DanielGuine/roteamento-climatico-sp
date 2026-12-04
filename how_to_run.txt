@@ -1,0 +1,26 @@
+# 1. Criar o ambiente virtual (já criado no projeto)
+py -3.13 -m venv .venv
+
+# 2. Ativar o ambiente virtual
+# Windows (PowerShell):
+.venv\Scripts\Activate.ps1
+# Windows (CMD):
+.venv\Scripts\activate.bat
+# Linux/macOS:
+source .venv/bin/activate
+
+# 3. Instalar as bibliotecas
+pip install -r requirements.txt
+
+# 4. Gerar a malha de ruas a partir do .pbf (já executado: gerou sao_paulo.graphml e sao_paulo.pkl)
+python baixar_mapa.py
+
+# 5. Executar a suíte de testes automatizados (22 testes unitários e de API)
+python -m unittest test_multistop test_app -v
+
+# 6. Iniciar o servidor web (carrega instantaneamente via cache binário sao_paulo.pkl)
+python app.py
+
+# 7. Abrir no navegador:
+# http://127.0.0.1:5050
+

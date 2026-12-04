@@ -1,0 +1,28 @@
+# Não copiar para a imagem Docker o que não é necessário em runtime
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+cache/
+
+# Insumos pesados que não entram no container
+*.osm.pbf
+*.pbf
+sao_paulo.graphml
+
+# Git / CI / docs
+.git/
+.github/
+.gitattributes
+.dockerignore
+.gitignore
+
+# Testes (não precisam no runtime de produção)
+test_app.py
+test_multistop.py
+
+# Editores
+.vscode/
+.idea/
+.DS_Store

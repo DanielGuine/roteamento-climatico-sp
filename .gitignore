@@ -1,0 +1,25 @@
+# Ambiente virtual
+.venv/
+venv/
+env/
+
+# Cache Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Cache do OSMnx
+cache/
+
+# Arquivos de dados pesados que NÃO vão para o deploy.
+# O app roda apenas com sao_paulo.pkl (versionado via Git LFS).
+# Estes são apenas insumos locais para regenerar o grafo:
+*.osm.pbf
+*.pbf
+sao_paulo.graphml
+
+# Sistema / editor
+.DS_Store
+*.log
+.vscode/
+.idea/

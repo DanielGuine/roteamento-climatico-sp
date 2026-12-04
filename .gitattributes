@@ -1,0 +1,9 @@
+# Arquivos grandes versionados via Git LFS.
+# O cache binário da malha viária (~104 MB) excede o limite de 100 MB do GitHub.
+*.pkl filter=lfs diff=lfs merge=lfs -text
+
+# Normalização de fim de linha
+*.py text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.html text eol=lf
