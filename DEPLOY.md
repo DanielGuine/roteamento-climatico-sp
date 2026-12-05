@@ -80,7 +80,15 @@ Developer settings > Tokens) como senha.
 ## Passo 3 — Gerar o token de escrita do Hugging Face
 
 1. Acesse <https://huggingface.co/settings/tokens>.
-2. **New token** → tipo **Write** → copie o valor (começa com `hf_...`).
+2. **New token** → tipo **Fine-grained** (ou **Write**) → copie o valor
+   (começa com `hf_...`).
+3. Se escolher *Fine-grained*, conceda apenas **Write access to this Space**
+   (menor privilégio): o token passa a servir só para publicar neste Space, e
+   não dá acesso ao resto da sua conta Hugging Face.
+
+> Este token dá acesso **somente** ao seu Hugging Face — nunca às suas contas
+> Google, AWS ou e-mail. Se por qualquer motivo ele vazar, revogue-o em um
+> clique na mesma página de tokens e gere outro.
 
 ---
 
@@ -140,7 +148,47 @@ git push origin master      # o CI faz o deploy sozinho
 - **Build do Space falha por memória no boot**: confirme que está no hardware
   *CPU basic* (16 GB). Em último caso, reduza os índices espaciais.
 - **Actions falha em "Push para o Hugging Face Space"**: cheque se os três
-  secrets existem e se o `HF_TOKEN` é do tipo **Write**.
+  secrets existem e se o `HF_TOKEN` tem permissão de **escrita** no Space.
 - **App sobe mas retorna erro de malha não encontrada**: confirme que o
   `sao_paulo.pkl` foi realmente enviado via LFS (`git lfs ls-files`) e que
   chegou ao Space (aba *Files* do Space deve mostrá-lo como arquivo LFS).
+
+---
+
+## Segurança — como as credenciais são protegidas
+
+Nenhuma credencial fica no código. Resumo de como o segredo é tratado:
+
+- **O token nunca é commitado.** Ele vive apenas como *GitHub Actions Secret*
+  (criptografado em repouso pelo GitHub) e é injetado no workflow em tempo de
+  execução via `${{ secrets.HF_TOKEN }}`.
+- **Mascaramento automático nos logs.** O GitHub substitui qualquer aparição do
+  valor do secret na saída do workflow por `***`.
+- **Token fora da URL do git.** O workflow injeta o token como um cabeçalho HTTP
+  efêmero (`http.extraHeader`) só durante o push, em vez de embuti-lo na URL do
+  remote. Assim o segredo não fica gravado no `.git/config` do runner.
+- **Menor privilégio.** O `GITHUB_TOKEN` do job é somente-leitura
+  (`permissions: contents: read`) e `persist-credentials: false` evita que ele
+  seja guardado no runner. O token do HF, sendo *fine-grained*, só pode escrever
+  no Space.
+- **Escopo isolado.** O `HF_TOKEN` dá acesso apenas ao Hugging Face. Ele não
+  toca nas suas contas Google, AWS, GitHub ou e-mail.
+
+### Checklist que depende de você (não dá para garantir via código)
+
+- [ ] Nunca cole o token `hf_...` em código, commit, issue ou chat. Só no campo
+      de *secret* do GitHub.
+- [ ] Prefira token **fine-grained** com permissão restrita a este Space.
+- [ ] Decida a **visibilidade do repositório**. Em repo público, o `deploy.yml`
+      fica visível (os *secrets* continuam ocultos), mas PRs de terceiros não
+      recebem seus secrets — comportamento padrão seguro do GitHub.
+- [ ] Se o token vazar, **revogue imediatamente** em
+      <https://huggingface.co/settings/tokens> e gere outro.
+- [ ] Rotacione o token periodicamente (ex.: a cada poucos meses).
+
+### Se algum dia um segredo for commitado por engano
+
+Trocar o valor não basta — ele fica no histórico do git. O procedimento é:
+1. **Revogar/rotacionar** a credencial exposta na origem (HF, GCP, etc.).
+2. Remover do histórico (ex.: `git filter-repo`) e forçar o push.
+3. Trocar o valor no *secret* do GitHub.

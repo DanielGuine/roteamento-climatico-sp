@@ -1,0 +1,61 @@
+name: Deploy para Hugging Face Spaces
+
+# Dispara a cada push na master; reflete o estado do repositório no Space,
+# que então reconstrói o container Docker e republica a aplicação.
+on:
+  push:
+    branches: [master]
+  # Permite disparar manualmente pela aba Actions do GitHub.
+  workflow_dispatch:
+
+# Princípio do menor privilégio: este job só precisa ler o próprio repositório.
+# O token embutido do GitHub (GITHUB_TOKEN) fica somente-leitura.
+permissions:
+  contents: read
+
+# Evita execuções concorrentes pisando umas nas outras no push ao Space.
+concurrency:
+  group: deploy-hf-space
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do repositório (com histórico e LFS)
+        uses: actions/checkout@v4
+        with:
+          # fetch-depth 0 = histórico completo, exigido para o push espelhado.
+          fetch-depth: 0
+          # Baixa os objetos Git LFS (sao_paulo.pkl) para reenviá-los ao Space.
+          lfs: true
+          # Não persiste o GITHUB_TOKEN no .git/config do runner.
+          persist-credentials: false
+
+      - name: Instalar Git LFS
+        run: git lfs install
+
+      - name: Push para o Hugging Face Space
+        env:
+          # Secrets criptografados (Settings > Secrets and variables > Actions).
+          # O GitHub mascara automaticamente esses valores nos logs.
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_USERNAME: ${{ secrets.HF_USERNAME }}
+          HF_SPACE: ${{ secrets.HF_SPACE }}
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          # Remote SEM credencial na URL (nada de token embutido no .git/config).
+          git remote add space "https://huggingface.co/spaces/${HF_USERNAME}/${HF_SPACE}"
+
+          # O token é injetado apenas como cabeçalho HTTP efêmero desta sessão,
+          # codificado em base64 (esquema Basic). Assim o segredo não gruda na
+          # URL do remote nem fica gravado em disco no runner.
+          AUTH_HEADER="Authorization: Basic $(printf '%s:%s' "$HF_USERNAME" "$HF_TOKEN" | base64 -w0)"
+
+          # Envia os objetos LFS e depois o estado da master para a branch main do Space.
+          git -c http.extraHeader="$AUTH_HEADER" lfs push --all space master || true
+          git -c http.extraHeader="$AUTH_HEADER" push --force space HEAD:main
