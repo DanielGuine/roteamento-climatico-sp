@@ -18,9 +18,13 @@ mensal generoso**. O Hugging Face Spaces deixou de ter Docker gratuito.
 > cota gratuita. As três travas de custo da seção final reduzem a quase zero o
 > risco de cobrança — e o kill switch garante custo zero no pior caso.
 
-Pré-requisitos locais: `git`, `git-lfs`, a CLI `gcloud`
-([instalação](https://cloud.google.com/sdk/docs/install)) e `docker` (opcional,
-só para testar o build localmente).
+Pré-requisitos locais: `git`, `git-lfs` e a CLI `gcloud`
+([instalação](https://cloud.google.com/sdk/docs/install)). O `docker` é opcional
+(só para testar o build localmente).
+
+A **conta Google Cloud e o projeto** podem ser criados pelo Console web — não
+precisa da CLI para isso (ver Passo 2). A CLI é usada para configurar as APIs,
+o Artifact Registry e o Workload Identity Federation.
 
 ---
 
@@ -62,19 +66,56 @@ git push -u origin master
 
 ---
 
-## Passo 2 — Projeto e APIs no Google Cloud
+## Passo 2 — Conta, projeto e APIs no Google Cloud
 
-Faça login e defina variáveis de apoio (ajuste os valores):
+### 2.1 — Criar a conta Google Cloud (se ainda não tiver)
+
+1. Acesse <https://console.cloud.google.com> e faça login com sua conta Google.
+2. Aceite os termos e configure uma **conta de faturamento** (exige cartão). É
+   aqui que entram os créditos de boas-vindas; a POC fica dentro do free tier, e
+   as travas de custo (seção final) evitam cobrança.
+3. Anote o **Billing account ID** (formato `XXXXXX-XXXXXX-XXXXXX`), em
+   **Billing → Account management**. Ele é o `<SEU_BILLING_ACCOUNT_ID>` usado
+   adiante.
+
+### 2.2 — Criar o projeto
+
+Você pode criar **pelo Console (web)** ou **pela CLI**. Use um dos dois.
+
+**Opção A — Console web (mais simples na primeira vez):**
+1. No topo da página, clique no **seletor de projetos** (ao lado de "Google
+   Cloud").
+2. Clique em **New Project / Novo projeto**.
+3. Dê um nome (ex.: `roteamento-climatico-sp`). O Google gera um **Project ID**
+   único (pode ter um sufixo, ex.: `roteamento-climatico-sp-482915`) — **anote**,
+   pois é ele (não o nome) que vai nas variáveis do GitHub.
+4. Clique em **Create** e, ao terminar, selecione o projeto no seletor.
+
+**Opção B — CLI `gcloud`:** primeiro instale a CLI
+([guia](https://cloud.google.com/sdk/docs/install)) e autentique com
+`gcloud auth login`. Depois:
+
+```bash
+gcloud projects create roteamento-climatico-sp   # o ID precisa ser único no GCP
+```
+
+> Se o ID já estiver em uso, o comando falha; escolha outro (ex.:
+> `roteamento-climatico-sp-SEU_NUMERO`).
+
+### 2.3 — Configurar a CLI e as APIs
+
+Mesmo que tenha criado o projeto pelo Console, use a CLI daqui em diante
+(instale-a se ainda não o fez). Defina as variáveis de apoio com o **Project ID
+real** (o que você anotou):
 
 ```bash
 gcloud auth login
 
-export PROJECT_ID="roteamento-climatico-sp"
-export REGION="us-central1"          # região Tier 1 (menor custo)
-export REPO="app-images"             # nome do Artifact Registry
+export PROJECT_ID="<SEU_PROJECT_ID>"  # exatamente como aparece no Console
+export REGION="us-central1"           # região Tier 1 (menor custo)
+export REPO="app-images"              # nome do Artifact Registry
 export SERVICE="roteamento-climatico" # nome do serviço Cloud Run
 
-gcloud projects create "$PROJECT_ID"         # ou use um projeto existente
 gcloud config set project "$PROJECT_ID"
 ```
 
