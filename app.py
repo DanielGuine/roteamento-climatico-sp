@@ -9,6 +9,8 @@ para rotear.
 """
 
 import functools
+import hashlib
+import logging
 import os
 import pickle
 import threading
@@ -18,11 +20,50 @@ import numpy as np
 import osmnx as ox
 import requests
 from flask import Flask, jsonify, render_template, request
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 from sklearn.neighbors import BallTree
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 import multistop
 
 app = Flask(__name__)
+
+# Sob Gunicorn, encaminha os logs da aplicação para os handlers do Gunicorn
+# (que o Dockerfile aponta para stdout/stderr). Em execução local, cai no
+# logging padrão. Assim os app.logger.exception(...) realmente aparecem.
+_gunicorn_logger = logging.getLogger("gunicorn.error")
+if _gunicorn_logger.handlers:
+    app.logger.handlers = _gunicorn_logger.handlers
+    app.logger.setLevel(_gunicorn_logger.level)
+else:
+    logging.basicConfig(level=logging.INFO)
+
+# Atrás de um proxy reverso (HF Spaces/Cloud Run), confia em UM salto de
+# X-Forwarded-For/Proto para recuperar o IP real do cliente. Sem isso, o rate
+# limiter veria o IP do proxy para todos e penalizaria todos juntos.
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+
+# --- Rate limiting (anti-abuso) ---
+# Em um deploy público, os endpoints que repassam consultas ao Nominatim podem
+# ser abusados, transformando o servidor em um proxy aberto de geocoding e
+# levando ao bloqueio do IP pela política de uso do Nominatim (1 req/s). Os
+# limites abaixo contêm esse abuso por cliente (identificado pelo IP de origem).
+#
+# Atrás de proxy (Hugging Face Spaces / Cloud Run), o IP real do cliente chega
+# no cabeçalho X-Forwarded-For; por isso o app é envolvido pelo ProxyFix mais
+# abaixo para que get_remote_address leia o IP correto.
+#
+# storage_uri="memory://" mantém os contadores em memória do processo — adequado
+# para 1 worker (ver Dockerfile). Para múltiplos workers/instâncias, troque por
+# um backend compartilhado (ex.: redis://).
+limiter = Limiter(
+    key_func=get_remote_address,
+    app=app,
+    default_limits=["120 per hour", "20 per minute"],
+    storage_uri="memory://",
+    strategy="fixed-window",
+)
 
 # --- Configuração do OSMnx ---
 ox.settings.use_cache = True
@@ -32,6 +73,17 @@ ox.settings.http_user_agent = "ProjetoCemaden/1.0 (roteamento climatico)"
 # Arquivos de malha viária (GraphML original e cache binário rápido).
 GRAPH_FILE = "sao_paulo.graphml"
 GRAPH_CACHE_FILE = "sao_paulo.pkl"
+
+# SHA-256 esperado do sao_paulo.pkl, definido via variável de ambiente.
+# pickle.load() executa código arbitrário embutido no arquivo; em um repositório
+# PÚBLICO, um .pkl adulterado (ex.: via Pull Request) poderia rodar código no
+# boot do servidor. Quando esta variável está definida, o app só desserializa o
+# cache se o hash do arquivo bater — caso contrário, recusa o .pkl e reconstrói
+# a malha a partir do .graphml (fonte confiável). Gere o hash com:
+#     sha256sum sao_paulo.pkl        (Linux/macOS)
+#     Get-FileHash sao_paulo.pkl     (Windows PowerShell)
+# e configure-o como secret/variável CEMADEN_PKL_SHA256 no ambiente de deploy.
+EXPECTED_PKL_SHA256 = (os.environ.get("CEMADEN_PKL_SHA256") or "").strip().lower()
 
 # Raio da Terra em metros para cálculos geodésicos com a métrica Haversine.
 EARTH_RADIUS_M = 6371000.0
@@ -187,6 +239,47 @@ def _make_synthetic_sp_graph():
     return g
 
 
+def _sha256_of_file(path, chunk_size=1 << 20):
+    """Calcula o SHA-256 de um arquivo lendo em blocos (sem carregar tudo na RAM)."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(chunk_size), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _pickle_cache_is_trusted(path):
+    """
+    Decide se é seguro desserializar o cache .pkl.
+
+    - Se CEMADEN_PKL_SHA256 estiver definida, exige que o hash do arquivo bata
+      exatamente; qualquer divergência => NÃO confiável (recusa o pickle).
+    - Se não estiver definida, segue carregando, mas emite um aviso — útil em
+      desenvolvimento local, onde o arquivo é gerado pela própria máquina.
+    """
+    if not EXPECTED_PKL_SHA256:
+        print(
+            "Aviso: CEMADEN_PKL_SHA256 não definida; carregando o cache .pkl sem "
+            "verificação de integridade. Em deploy público, defina essa variável "
+            "para impedir a desserialização de um .pkl adulterado."
+        )
+        return True
+
+    actual = _sha256_of_file(path)
+    if actual == EXPECTED_PKL_SHA256:
+        print("Integridade do cache .pkl verificada (SHA-256 confere).")
+        return True
+
+    print(
+        "ALERTA DE SEGURANÇA: o SHA-256 de "
+        f"'{path}' não confere com CEMADEN_PKL_SHA256.\n"
+        f"  esperado: {EXPECTED_PKL_SHA256}\n"
+        f"  obtido:   {actual}\n"
+        "Recusando desserializar o cache e reconstruindo a malha a partir do .graphml."
+    )
+    return False
+
+
 def _load_or_build_engine():
     """Carrega a malha e índices espaciais do cache binário (.pkl) ou do .graphml."""
     if os.environ.get("CEMADEN_TEST_MODE") == "1":
@@ -207,7 +300,7 @@ def _load_or_build_engine():
             or os.path.getmtime(GRAPH_CACHE_FILE) >= os.path.getmtime(GRAPH_FILE)
         )
     )
-    if cache_valid:
+    if cache_valid and _pickle_cache_is_trusted(GRAPH_CACHE_FILE):
         try:
             print(f"Carregando malha e índices do cache rápido '{GRAPH_CACHE_FILE}'...")
             with open(GRAPH_CACHE_FILE, "rb") as f:
@@ -220,6 +313,18 @@ def _load_or_build_engine():
                 return payload
         except Exception as exc:  # noqa: BLE001
             print(f"Aviso: falha ao ler cache '{GRAPH_CACHE_FILE}' ({exc}); recriando...")
+
+    # Chegou aqui porque não há cache válido/confiável. Se o .graphml também não
+    # existir (caso típico de deploy, onde só o .pkl é versionado), não há como
+    # reconstruir: aborta com mensagem clara em vez de estourar adiante.
+    if not os.path.exists(GRAPH_FILE):
+        raise SystemExit(
+            "Não foi possível carregar a malha viária: o cache "
+            f"'{GRAPH_CACHE_FILE}' não pôde ser usado com segurança e o arquivo "
+            f"'{GRAPH_FILE}' não está presente para reconstrução.\n"
+            "Se definiu CEMADEN_PKL_SHA256, confirme que o hash corresponde ao "
+            ".pkl publicado; caso contrário, regenere o cache com baixar_mapa.py."
+        )
 
     print(f"Carregando a malha da região do artigo de '{GRAPH_FILE}' (1ª vez)...")
     G = ox.load_graphml(
@@ -557,17 +662,42 @@ PRESET_SCENARIOS = [
 
 
 @app.route("/")
+@limiter.exempt
 def index():
     return render_template("index.html")
 
 
 @app.route("/api/scenarios")
+@limiter.exempt
 def api_scenarios():
     """Devolve cenários históricos/críticos de alagamento pré-configurados."""
     return jsonify({"scenarios": PRESET_SCENARIOS})
 
 
+@app.errorhandler(429)
+def ratelimit_handler(exc):
+    """Responde a estouros de rate limit em JSON (o front-end consome JSON)."""
+    return (
+        jsonify({
+            "error": "Muitas requisições em pouco tempo. Aguarde um instante e tente novamente.",
+            "retry_after": getattr(exc, "description", None),
+        }),
+        429,
+    )
+
+
+@app.errorhandler(500)
+def internal_error_handler(exc):
+    """
+    Rede de segurança: qualquer exceção não tratada vira um 500 genérico em JSON,
+    sem stack trace nem detalhes internos no corpo. O traceback fica nos logs.
+    """
+    app.logger.exception("Erro interno não tratado")
+    return jsonify({"error": "Erro interno no servidor."}), 500
+
+
 @app.route("/api/geocode", methods=["POST"])
+@limiter.limit("10 per minute")
 def api_geocode():
     """Geocodifica um único endereço (usado para posicionar marcadores)."""
     data = request.get_json(force=True)
@@ -579,6 +709,7 @@ def api_geocode():
 
 
 @app.route("/api/search")
+@limiter.limit("30 per minute")
 def api_search():
     """
     Busca endereços (autocomplete) restritos à área de São Paulo com cache LRU.
@@ -590,8 +721,10 @@ def api_search():
     try:
         results = _cached_nominatim_search(query)
         return jsonify({"results": results})
-    except requests.RequestException as exc:
-        return jsonify({"error": f"Falha na busca de endereços: {exc}"}), 503
+    except requests.RequestException:
+        # Não expõe a exceção crua (pode conter URL interna, timeouts, etc.).
+        app.logger.warning("Falha ao consultar o Nominatim em /api/search", exc_info=True)
+        return jsonify({"error": "Serviço de busca de endereços indisponível. Tente novamente."}), 503
 
 
 def parse_flood_areas(data):
@@ -620,6 +753,7 @@ def parse_flood_areas(data):
 
 
 @app.route("/api/route", methods=["POST"])
+@limiter.limit("20 per minute")
 def api_route():
     """
     Recebe origem, destino, áreas de alagamento e intensidade de chuva; roda os
@@ -698,6 +832,7 @@ def api_route():
 
 
 @app.route("/api/multistop", methods=["POST"])
+@limiter.limit("10 per minute")
 def api_multistop():
     """
     Roteamento de múltiplas paradas (TSP) com desvio de alagamentos e chuva.
@@ -735,8 +870,11 @@ def api_multistop():
     try:
         G = build_graph(orig, dest)
         ctx = compute_climate_context(flood_areas, rain_mmh=rain_mmh, G=G)
-    except Exception as exc:  # noqa: BLE001
-        return jsonify({"error": f"Falha ao preparar a malha viária: {exc}"}), 500
+    except Exception:  # noqa: BLE001
+        # Detalhe real só nos logs do servidor; cliente recebe mensagem genérica
+        # para não vazar internals (caminhos, tipos de exceção, stack) ao público.
+        app.logger.exception("Falha ao preparar a malha viária em /api/multistop")
+        return jsonify({"error": "Erro interno ao preparar a malha viária."}), 500
 
     warnings = []
     snapped = {}

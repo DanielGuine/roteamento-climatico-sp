@@ -13,3 +13,4 @@ folium==0.20.0         # mapas (usado pelo teste.py standalone)
 requests==2.34.2       # chamadas ao Nominatim (busca de endereços)
 scikit-learn==1.9.1    # usado pelo OSMnx para busca de nó mais próximo
 gunicorn==23.0.0       # servidor WSGI de produção (usado no deploy Docker)
+Flask-Limiter==4.1.1   # rate limiting anti-abuso dos endpoints (deploy público)

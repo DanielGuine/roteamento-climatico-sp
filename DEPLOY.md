@@ -45,6 +45,13 @@ Confirme que o LFS pegou o arquivo:
 git lfs ls-files        # deve listar sao_paulo.pkl
 ```
 
+Gere também o **SHA-256 do `.pkl`** — ele será usado como trava de integridade
+no deploy (impede que um `.pkl` adulterado seja desserializado):
+
+```bash
+sha256sum sao_paulo.pkl     # anote o hash de 64 caracteres
+```
+
 ---
 
 ## Passo 1 — Criar o repositório no GitHub
@@ -74,6 +81,16 @@ Developer settings > Tokens) como senha.
    - **Hardware**: **CPU basic — FREE**.
    - **Visibility**: **Public** (exigido no tier gratuito).
 3. Clique em **Create Space**. Ele nasce vazio; o CI vai preenchê-lo.
+4. Abra **Settings** do Space → **Variables and secrets** e adicione uma
+   **variável** (não precisa ser secret, é só um hash público):
+
+   | Nome                  | Valor                                  |
+   |-----------------------|----------------------------------------|
+   | `CEMADEN_PKL_SHA256`  | o SHA-256 do `sao_paulo.pkl` (Passo 0) |
+
+   Com isso, se o `.pkl` chegar adulterado ao Space, o app **recusa carregá-lo**
+   em vez de executar um pickle não confiável. Sempre que regenerar o `.pkl`,
+   atualize essa variável com o novo hash.
 
 ---
 
@@ -140,6 +157,38 @@ git push origin master      # o CI faz o deploy sozinho
 
 ---
 
+## Passo 6 — Endurecer o repositório público (recomendado)
+
+Como o repositório será **público**, aplique estas proteções na interface do
+GitHub (uma vez só):
+
+1. **Proteção da branch `master`** — *Settings → Branches → Add branch
+   ruleset* (ou *Branch protection rule*):
+   - Exigir Pull Request antes de merge (impede push direto que vire deploy sem
+     revisão).
+   - Exigir que você (ou um revisor) aprove o PR.
+   - Bloquear force-push e exclusão da branch.
+   > Assim, nenhum código vira produção sem passar pela sua revisão — e PRs de
+   > terceiros continuam sem acesso aos secrets (o workflow só roda após o
+   > merge, num push seu).
+
+2. **Aprovação de workflows de colaboradores externos** — *Settings → Actions →
+   General → Fork pull request workflows*: mantenha
+   **"Require approval for all external contributors"**. Isso evita que um PR de
+   um desconhecido rode qualquer Action no seu repositório sem seu aval.
+
+3. **Private Vulnerability Reporting** — *Settings → Security → Enable* para
+   receber relatos de falhas em canal privado (ver `SECURITY.md`).
+
+4. **Dependabot alerts** — *Settings → Code security*: ative para ser avisado de
+   dependências com CVE conhecido.
+
+5. **Push Protection (secret scanning)** — *Settings → Code security*: ative
+   para o GitHub **bloquear** um push que contenha um segredo detectável (rede
+   de segurança caso um token escape para o código por engano).
+
+---
+
 ## Solução de problemas
 
 - **Push ao GitHub rejeitado por tamanho de arquivo**: o LFS não estava ativo
@@ -149,6 +198,11 @@ git push origin master      # o CI faz o deploy sozinho
   *CPU basic* (16 GB). Em último caso, reduza os índices espaciais.
 - **Actions falha em "Push para o Hugging Face Space"**: cheque se os três
   secrets existem e se o `HF_TOKEN` tem permissão de **escrita** no Space.
+- **App não sobe e o log mostra "SHA-256 não confere" / "não foi possível
+  carregar a malha"**: o valor de `CEMADEN_PKL_SHA256` no Space não corresponde
+  ao `.pkl` publicado. Rode `sha256sum sao_paulo.pkl` de novo e atualize a
+  variável no Space. Isso acontece sempre que você **regenera** o `.pkl` (com
+  `baixar_mapa.py`) e esquece de atualizar o hash.
 - **App sobe mas retorna erro de malha não encontrada**: confirme que o
   `sao_paulo.pkl` foi realmente enviado via LFS (`git lfs ls-files`) e que
   chegou ao Space (aba *Files* do Space deve mostrá-lo como arquivo LFS).

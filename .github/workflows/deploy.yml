@@ -2,10 +2,15 @@ name: Deploy para Hugging Face Spaces
 
 # Dispara a cada push na master; reflete o estado do repositório no Space,
 # que então reconstrói o container Docker e republica a aplicação.
+#
+# SEGURANÇA (repo público): o gatilho é `push`, NUNCA `pull_request` nem
+# `pull_request_target`. Isso é deliberado — PRs de forks não disparam este
+# workflow e, portanto, nunca têm acesso ao HF_TOKEN. Um PR só vira deploy
+# depois que você revisa e faz merge na master (o que gera um push seu).
 on:
   push:
     branches: [master]
-  # Permite disparar manualmente pela aba Actions do GitHub.
+  # Permite disparar manualmente pela aba Actions do GitHub (só no seu repo).
   workflow_dispatch:
 
 # Princípio do menor privilégio: este job só precisa ler o próprio repositório.
@@ -21,6 +26,11 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # Guarda de segurança para repositório PÚBLICO: o job com secrets SÓ roda no
+    # repositório original. Forks que recebam este arquivo (ou um disparo manual
+    # em um fork) nunca executam o push com o HF_TOKEN. Troque o valor abaixo
+    # pelo seu "usuario/repo" exato ao criar o repositório no GitHub.
+    if: github.repository == 'DanielGuine/roteamento-climatico-sp'
     steps:
       - name: Checkout do repositório (com histórico e LFS)
         uses: actions/checkout@v4
