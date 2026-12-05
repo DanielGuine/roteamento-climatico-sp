@@ -39,7 +39,7 @@ if _gunicorn_logger.handlers:
 else:
     logging.basicConfig(level=logging.INFO)
 
-# Atrás de um proxy reverso (HF Spaces/Cloud Run), confia em UM salto de
+# Atrás de um proxy reverso (Cloud Run), confia em UM salto de
 # X-Forwarded-For/Proto para recuperar o IP real do cliente. Sem isso, o rate
 # limiter veria o IP do proxy para todos e penalizaria todos juntos.
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
@@ -50,9 +50,9 @@ app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 # levando ao bloqueio do IP pela política de uso do Nominatim (1 req/s). Os
 # limites abaixo contêm esse abuso por cliente (identificado pelo IP de origem).
 #
-# Atrás de proxy (Hugging Face Spaces / Cloud Run), o IP real do cliente chega
-# no cabeçalho X-Forwarded-For; por isso o app é envolvido pelo ProxyFix mais
-# abaixo para que get_remote_address leia o IP correto.
+# Atrás de proxy (Cloud Run), o IP real do cliente chega no cabeçalho
+# X-Forwarded-For; por isso o app é envolvido pelo ProxyFix logo acima para que
+# get_remote_address leia o IP correto.
 #
 # storage_uri="memory://" mantém os contadores em memória do processo — adequado
 # para 1 worker (ver Dockerfile). Para múltiplos workers/instâncias, troque por
@@ -974,8 +974,8 @@ def resolve_point(point):
     raise ValueError("Informe um endereço ou coordenadas para origem e destino.")
 
 
-# Em produção (Docker/Hugging Face Spaces) o servidor é o Gunicorn, que importa
-# o objeto `app` diretamente e faz o bind em 0.0.0.0:7860 (ver Dockerfile).
+# Em produção (Docker/Cloud Run) o servidor é o Gunicorn, que importa o objeto
+# `app` diretamente e faz o bind em 0.0.0.0:$PORT (ver Dockerfile).
 # O bloco abaixo só é usado para execução local de desenvolvimento.
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5050))

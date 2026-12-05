@@ -1,248 +1,294 @@
-# Guia de deploy — GitHub + CI automático para Hugging Face Spaces
+# Guia de deploy — GitHub + CI automático para Google Cloud Run
 
-Arquitetura escolhida (100% gratuita, sem cartão de crédito):
+Arquitetura (gratuita dentro da cota do free tier do Cloud Run):
 
 ```
-  você  ──git push──▶  GitHub (master)  ──GitHub Actions──▶  Hugging Face Space (Docker)
-                                                                   │
-                                                          rebuild do container
-                                                          app no ar em ~2-4 min
+  você ─git push─▶ GitHub (master) ─GitHub Actions─▶ build imagem ─▶ Artifact Registry
+                                                                           │
+                                                                     deploy ▼
+                                                                     Cloud Run (escala a zero)
 ```
 
-O Hugging Face Spaces (Docker) foi escolhido em vez de Render/AWS free tier
-porque oferece **16 GB de RAM gratuitos**, suficientes para carregar o grafo e
-os índices espaciais em memória. A Render gratuita (512 MB) e a EC2 t2.micro
-(1 GB) não dão conta com folga.
+O Cloud Run foi escolhido porque permite **RAM configurável** (o grafo + índices
+não cabem nos 512 MB da Render nem com folga no 1 GB da EC2 free), tem **HTTPS
+automático**, deploy gerenciado (zero manutenção de servidor) e um **free tier
+mensal generoso**. O Hugging Face Spaces deixou de ter Docker gratuito.
+
+> **Exige cartão de crédito** na conta de faturamento, mas a POC fica dentro da
+> cota gratuita. As três travas de custo da seção final reduzem a quase zero o
+> risco de cobrança — e o kill switch garante custo zero no pior caso.
+
+Pré-requisitos locais: `git`, `git-lfs`, a CLI `gcloud`
+([instalação](https://cloud.google.com/sdk/docs/install)) e `docker` (opcional,
+só para testar o build localmente).
 
 ---
 
-## Passo 0 — Pré-requisito obrigatório: instalar o Git LFS
+## Passo 0 — Git LFS e hash do `.pkl`
 
-O arquivo `sao_paulo.pkl` tem ~104 MB e **excede o limite de 100 MB do GitHub**.
-Ele precisa ser versionado via Git LFS. O LFS ainda **não está instalado** nesta
-máquina. Instale e inicialize:
+O `sao_paulo.pkl` (~104 MB) excede o limite de 100 MB do GitHub e precisa de LFS.
+O LFS **não está instalado** nesta máquina:
 
 ```bash
 sudo apt-get update && sudo apt-get install -y git-lfs
 git lfs install
 ```
 
-O rastreamento do `.pkl` já está configurado em `.gitattributes`
-(`*.pkl filter=lfs ...`), então basta adicionar e commitar o arquivo:
+O rastreamento já está em `.gitattributes`. Adicione e commite o arquivo, e gere
+o hash de integridade:
 
 ```bash
 git add sao_paulo.pkl
 git commit -m "data: adiciona malha viária sao_paulo.pkl via Git LFS"
-```
-
-> O commit inicial do projeto foi feito **sem** o `.pkl` justamente para não
-> gravar um blob de 104 MB no histórico comum do git (o que quebraria o push).
-> Com o LFS ativo, o arquivo entra como ponteiro LFS.
-
-Confirme que o LFS pegou o arquivo:
-
-```bash
-git lfs ls-files        # deve listar sao_paulo.pkl
-```
-
-Gere também o **SHA-256 do `.pkl`** — ele será usado como trava de integridade
-no deploy (impede que um `.pkl` adulterado seja desserializado):
-
-```bash
-sha256sum sao_paulo.pkl     # anote o hash de 64 caracteres
+git lfs ls-files            # confirme que o .pkl aparece
+sha256sum sao_paulo.pkl     # anote o hash de 64 caracteres (CEMADEN_PKL_SHA256)
 ```
 
 ---
 
-## Passo 1 — Criar o repositório no GitHub
+## Passo 1 — Repositório no GitHub
 
-1. Crie um repositório novo (vazio, sem README) em <https://github.com/new>.
-   Ex.: `roteamento-climatico-sp`.
-2. Conecte e envie:
+Crie um repositório em <https://github.com/new> (ex.: `roteamento-climatico-sp`)
+e envie:
 
 ```bash
 git remote add origin https://github.com/DanielGuine/roteamento-climatico-sp.git
 git push -u origin master
 ```
 
-No primeiro push, o GitHub envia os objetos LFS automaticamente. Se pedir
-credenciais, use seu usuário e um **Personal Access Token** (Settings >
-Developer settings > Tokens) como senha.
+> Ajuste o nome em `.github/workflows/deploy.yml` na linha
+> `if: github.repository == 'DanielGuine/roteamento-climatico-sp'` para casar
+> com o nome real do seu repositório.
 
 ---
 
-## Passo 2 — Criar o Hugging Face Space
+## Passo 2 — Projeto e APIs no Google Cloud
 
-1. Crie uma conta gratuita em <https://huggingface.co/join>.
-2. Vá em <https://huggingface.co/new-space> e configure:
-   - **Owner**: seu usuário.
-   - **Space name**: ex. `roteamento-climatico-sp` (anote — é o `HF_SPACE`).
-   - **SDK**: selecione **Docker** (não Streamlit/Gradio).
-   - **Hardware**: **CPU basic — FREE**.
-   - **Visibility**: **Public** (exigido no tier gratuito).
-3. Clique em **Create Space**. Ele nasce vazio; o CI vai preenchê-lo.
-4. Abra **Settings** do Space → **Variables and secrets** e adicione uma
-   **variável** (não precisa ser secret, é só um hash público):
+Faça login e defina variáveis de apoio (ajuste os valores):
 
-   | Nome                  | Valor                                  |
-   |-----------------------|----------------------------------------|
-   | `CEMADEN_PKL_SHA256`  | o SHA-256 do `sao_paulo.pkl` (Passo 0) |
+```bash
+gcloud auth login
 
-   Com isso, se o `.pkl` chegar adulterado ao Space, o app **recusa carregá-lo**
-   em vez de executar um pickle não confiável. Sempre que regenerar o `.pkl`,
-   atualize essa variável com o novo hash.
+export PROJECT_ID="roteamento-climatico-sp"
+export REGION="us-central1"          # região Tier 1 (menor custo)
+export REPO="app-images"             # nome do Artifact Registry
+export SERVICE="roteamento-climatico" # nome do serviço Cloud Run
 
----
+gcloud projects create "$PROJECT_ID"         # ou use um projeto existente
+gcloud config set project "$PROJECT_ID"
+```
 
-## Passo 3 — Gerar o token de escrita do Hugging Face
+Vincule a conta de faturamento (necessária mesmo no free tier) e habilite as APIs:
 
-1. Acesse <https://huggingface.co/settings/tokens>.
-2. **New token** → tipo **Fine-grained** (ou **Write**) → copie o valor
-   (começa com `hf_...`).
-3. Se escolher *Fine-grained*, conceda apenas **Write access to this Space**
-   (menor privilégio): o token passa a servir só para publicar neste Space, e
-   não dá acesso ao resto da sua conta Hugging Face.
+```bash
+gcloud billing projects link "$PROJECT_ID" --billing-account=<SEU_BILLING_ACCOUNT_ID>
 
-> Este token dá acesso **somente** ao seu Hugging Face — nunca às suas contas
-> Google, AWS ou e-mail. Se por qualquer motivo ele vazar, revogue-o em um
-> clique na mesma página de tokens e gere outro.
+gcloud services enable \
+  run.googleapis.com \
+  artifactregistry.googleapis.com \
+  iamcredentials.googleapis.com \
+  cloudbilling.googleapis.com \
+  cloudfunctions.googleapis.com \
+  pubsub.googleapis.com \
+  cloudbuild.googleapis.com
+```
 
----
+Crie o repositório de imagens no Artifact Registry:
 
-## Passo 4 — Cadastrar os secrets no GitHub
-
-No repositório do GitHub: **Settings → Secrets and variables → Actions →
-New repository secret**. Crie os três:
-
-| Secret        | Valor                                             |
-|---------------|---------------------------------------------------|
-| `HF_TOKEN`    | o token `hf_...` do Passo 3                        |
-| `HF_USERNAME` | seu usuário do Hugging Face (o *owner* do Space)   |
-| `HF_SPACE`    | o nome do Space (ex.: `roteamento-climatico-sp`)   |
+```bash
+gcloud artifacts repositories create "$REPO" \
+  --repository-format=docker --location="$REGION"
+```
 
 ---
 
-## Passo 5 — Disparar o primeiro deploy
+## Passo 3 — Workload Identity Federation (CI sem chave JSON)
 
-O workflow `.github/workflows/deploy.yml` roda a cada push na `master`. Para
-disparar agora, faça qualquer push (ex.: o commit do `.pkl` do Passo 0):
+Essa é a forma **segura** de o GitHub Actions autenticar no GCP: tokens OIDC de
+curta duração, sem chave de service account armazenada em secret (essencial num
+repo público).
+
+```bash
+export PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
+export GH_REPO="DanielGuine/roteamento-climatico-sp"   # ajuste
+
+# 1. Service account que o CI vai personificar
+gcloud iam service-accounts create gh-deployer \
+  --display-name="GitHub Actions deployer"
+export SA_EMAIL="gh-deployer@${PROJECT_ID}.iam.gserviceaccount.com"
+
+# 2. Permissões mínimas para build + deploy
+for ROLE in roles/run.admin roles/artifactregistry.writer roles/iam.serviceAccountUser; do
+  gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+    --member="serviceAccount:${SA_EMAIL}" --role="$ROLE"
+done
+
+# 3. Pool e provedor OIDC do GitHub
+gcloud iam workload-identity-pools create github-pool \
+  --location=global --display-name="GitHub pool"
+
+gcloud iam workload-identity-pools providers create-oidc github-provider \
+  --location=global --workload-identity-pool=github-pool \
+  --display-name="GitHub provider" \
+  --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository" \
+  --attribute-condition="assertion.repository=='${GH_REPO}'" \
+  --issuer-uri="https://token.actions.githubusercontent.com"
+
+# 4. Permite SOMENTE este repositório personificar a service account
+export POOL_ID="$(gcloud iam workload-identity-pools describe github-pool \
+  --location=global --format='value(name)')"
+gcloud iam service-accounts add-iam-policy-binding "$SA_EMAIL" \
+  --role=roles/iam.workloadIdentityUser \
+  --member="principalSet://iam.googleapis.com/${POOL_ID}/attribute.repository/${GH_REPO}"
+
+# 5. Valor do WIF_PROVIDER (anote)
+echo "WIF_PROVIDER=${POOL_ID}/providers/github-provider"
+echo "WIF_SERVICE_ACCOUNT=${SA_EMAIL}"
+```
+
+> A `attribute-condition` trava o acesso ao seu repositório específico — nenhum
+> outro repo (nem um fork) consegue usar essa federação.
+
+---
+
+## Passo 4 — Variáveis no GitHub
+
+No repositório: **Settings → Secrets and variables → Actions → Variables** (aba
+*Variables*, não *Secrets* — nenhum destes é segredo). Crie:
+
+| Variável              | Valor                                                        |
+|-----------------------|--------------------------------------------------------------|
+| `GCP_PROJECT_ID`      | seu `PROJECT_ID` (ex.: `roteamento-climatico-sp`)            |
+| `GCP_REGION`          | `us-central1` (ou outra região Tier 1)                        |
+| `GAR_REPOSITORY`      | `app-images` (nome do Artifact Registry)                      |
+| `CLOUD_RUN_SERVICE`   | `roteamento-climatico`                                        |
+| `WIF_PROVIDER`        | o valor de `WIF_PROVIDER` impresso no Passo 3                 |
+| `WIF_SERVICE_ACCOUNT` | o `SA_EMAIL` (`gh-deployer@...iam.gserviceaccount.com`)       |
+| `CEMADEN_PKL_SHA256`  | o hash do `.pkl` (Passo 0)                                    |
+
+---
+
+## Passo 5 — Primeiro deploy
+
+Faça um push na `master` (ex.: o commit do `.pkl`):
 
 ```bash
 git push origin master
 ```
 
-Acompanhe em **Actions** no GitHub. Ao terminar, o Space reconstrói o container
-e publica em:
+Acompanhe em **Actions** no GitHub. O workflow constrói a imagem, publica no
+Artifact Registry e faz o deploy. A URL final aparece no passo "Mostrar URL do
+serviço" e termina em `.run.app`.
 
-```
-https://huggingface.co/spaces/<HF_USERNAME>/<HF_SPACE>
-```
+> O primeiro build leva alguns minutos. O primeiro acesso após ociosidade tem
+> **cold start** (o container sobe e carrega o grafo), que pode levar vários
+> segundos — comportamento esperado na escala a zero.
 
-A URL pública da app fica em `https://<HF_USERNAME>-<HF_SPACE>.hf.space`.
-
-> O primeiro build leva alguns minutos (instala osmnx, scikit-learn etc.). A
-> primeira inicialização também constrói/valida os índices a partir do `.pkl`.
-
----
-
-## Fluxo do dia a dia
-
-A partir daqui, para refletir qualquer mudança em produção:
+### Fluxo do dia a dia
 
 ```bash
 git add .
 git commit -m "feat: minha alteração"
-git push origin master      # o CI faz o deploy sozinho
+git push origin master      # o CI faz o build e o deploy sozinho
 ```
 
 ---
 
-## Passo 6 — Endurecer o repositório público (recomendado)
+## Travas de custo (mantêm você no free tier)
 
-Como o repositório será **público**, aplique estas proteções na interface do
-GitHub (uma vez só):
+O free tier mensal do Cloud Run cobre com folga uma POC: ~2 milhões de
+requisições, 180.000 vCPU-s e 360.000 GiB-s. As travas abaixo garantem que você
+não saia disso por acidente.
 
-1. **Proteção da branch `master`** — *Settings → Branches → Add branch
-   ruleset* (ou *Branch protection rule*):
-   - Exigir Pull Request antes de merge (impede push direto que vire deploy sem
-     revisão).
-   - Exigir que você (ou um revisor) aprove o PR.
-   - Bloquear force-push e exclusão da branch.
-   > Assim, nenhum código vira produção sem passar pela sua revisão — e PRs de
-   > terceiros continuam sem acesso aos secrets (o workflow só roda após o
-   > merge, num push seu).
+### Trava 1 — Limites no serviço (já aplicados no `deploy.yml`)
 
-2. **Aprovação de workflows de colaboradores externos** — *Settings → Actions →
-   General → Fork pull request workflows*: mantenha
-   **"Require approval for all external contributors"**. Isso evita que um PR de
-   um desconhecido rode qualquer Action no seu repositório sem seu aval.
+- `--max-instances=1`: teto rígido de instâncias — o maior freio de custo.
+- `--min-instances=0`: escala a zero quando ocioso (sem instância = sem cobrança).
+- `--concurrency=40`: uma instância atende várias requisições, evitando escalar.
+- `--memory=1Gi`, `--cpu=1`: CPU alocada só durante a requisição (modo mais barato).
 
-3. **Private Vulnerability Reporting** — *Settings → Security → Enable* para
-   receber relatos de falhas em canal privado (ver `SECURITY.md`).
+Combinadas com o rate limiting do próprio app, é matematicamente difícil sair da
+cota numa POC.
 
-4. **Dependabot alerts** — *Settings → Code security*: ative para ser avisado de
-   dependências com CVE conhecido.
+### Trava 2 — Orçamento com Spend Cap + alerta
 
-5. **Push Protection (secret scanning)** — *Settings → Code security*: ative
-   para o GitHub **bloquear** um push que contenha um segredo detectável (rede
-   de segurança caso um token escape para o código por engano).
+Crie um orçamento baixo (ex.: **US$1**) com alertas e, se sua conta suportar,
+*Spend Cap* (que pausa o uso ao atingir o teto):
+
+1. Console → **Billing → Budgets & alerts → Create budget**.
+2. Escopo: o projeto `roteamento-climatico-sp`.
+3. Valor: US$1 (ou o que preferir como teto).
+4. Alertas em 50%, 90%, 100% para o seu e-mail.
+5. Marque **Connect a Pub/Sub topic to this budget** e crie/selecione um tópico
+   (ex.: `budget-alerts`) — isso é o que aciona o kill switch da Trava 3.
+
+> Observação honesta: alertas de orçamento, sozinhos, apenas **avisam** — não
+> param o gasto. É por isso que configuramos também o kill switch (Trava 3). Se
+> a sua conta oferecer a opção de *Spend Cap*, ative-a para um bloqueio nativo
+> adicional.
+
+### Trava 3 — Kill switch (desliga o billing no pior caso)
+
+A Cloud Function em `cost-guard/` é acionada pelo tópico Pub/Sub do orçamento e,
+ao detectar que o custo atingiu o teto, **desvincula a conta de faturamento do
+projeto** — zerando qualquer cobrança (e derrubando os serviços).
+
+```bash
+# Service account da função, com permissão para mexer no billing do projeto
+gcloud iam service-accounts create cost-guard-sa \
+  --display-name="Cost guard kill switch"
+export GUARD_SA="cost-guard-sa@${PROJECT_ID}.iam.gserviceaccount.com"
+
+gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+  --member="serviceAccount:${GUARD_SA}" --role="roles/billing.projectManager"
+
+# Deploy da função (gatilho = tópico Pub/Sub do orçamento da Trava 2)
+gcloud functions deploy cost-guard \
+  --gen2 --runtime=python312 --region="$REGION" \
+  --source=cost-guard --entry-point=stop_billing \
+  --trigger-topic=budget-alerts \
+  --set-env-vars=GCP_PROJECT_ID="$PROJECT_ID" \
+  --service-account="$GUARD_SA"
+```
+
+Para **reativar** depois de disparado (o kill switch não se desfaz sozinho):
+
+```bash
+gcloud billing projects link "$PROJECT_ID" --billing-account=<SEU_BILLING_ACCOUNT_ID>
+```
 
 ---
 
 ## Solução de problemas
 
-- **Push ao GitHub rejeitado por tamanho de arquivo**: o LFS não estava ativo
-  quando o `.pkl` foi commitado. Rode `git lfs install`, depois
-  `git rm --cached sao_paulo.pkl`, `git add sao_paulo.pkl` e recommite.
-- **Build do Space falha por memória no boot**: confirme que está no hardware
-  *CPU basic* (16 GB). Em último caso, reduza os índices espaciais.
-- **Actions falha em "Push para o Hugging Face Space"**: cheque se os três
-  secrets existem e se o `HF_TOKEN` tem permissão de **escrita** no Space.
-- **App não sobe e o log mostra "SHA-256 não confere" / "não foi possível
-  carregar a malha"**: o valor de `CEMADEN_PKL_SHA256` no Space não corresponde
-  ao `.pkl` publicado. Rode `sha256sum sao_paulo.pkl` de novo e atualize a
-  variável no Space. Isso acontece sempre que você **regenera** o `.pkl` (com
-  `baixar_mapa.py`) e esquece de atualizar o hash.
-- **App sobe mas retorna erro de malha não encontrada**: confirme que o
-  `sao_paulo.pkl` foi realmente enviado via LFS (`git lfs ls-files`) e que
-  chegou ao Space (aba *Files* do Space deve mostrá-lo como arquivo LFS).
+- **Push ao GitHub rejeitado por tamanho**: LFS não estava ativo quando o `.pkl`
+  foi commitado. `git lfs install`, `git rm --cached sao_paulo.pkl`,
+  `git add sao_paulo.pkl` e recommite.
+- **Deploy falha na autenticação (OIDC)**: confira as variáveis `WIF_PROVIDER` e
+  `WIF_SERVICE_ACCOUNT` e se a `attribute-condition` tem o nome exato do repo.
+- **Container falha no boot por memória (OOM)**: troque `--memory=1Gi` por
+  `--memory=2Gi` no `deploy.yml`. Ainda cabe no free tier de uma POC.
+- **Cold start muito lento / timeout**: aumente `--timeout` no `deploy.yml`. O
+  carregamento do grafo é o gargalo do primeiro acesso.
+- **App sobe mas recusa a malha ("SHA-256 não confere")**: o valor de
+  `CEMADEN_PKL_SHA256` não corresponde ao `.pkl`. Rode `sha256sum sao_paulo.pkl`
+  e atualize a variável. Refaça sempre que regenerar o `.pkl`.
+- **Serviço sumiu / 403 após um tempo**: pode ser o kill switch da Trava 3 ter
+  disparado. Cheque o billing do projeto e os logs da função `cost-guard`.
 
 ---
 
 ## Segurança — como as credenciais são protegidas
 
-Nenhuma credencial fica no código. Resumo de como o segredo é tratado:
-
-- **O token nunca é commitado.** Ele vive apenas como *GitHub Actions Secret*
-  (criptografado em repouso pelo GitHub) e é injetado no workflow em tempo de
-  execução via `${{ secrets.HF_TOKEN }}`.
-- **Mascaramento automático nos logs.** O GitHub substitui qualquer aparição do
-  valor do secret na saída do workflow por `***`.
-- **Token fora da URL do git.** O workflow injeta o token como um cabeçalho HTTP
-  efêmero (`http.extraHeader`) só durante o push, em vez de embuti-lo na URL do
-  remote. Assim o segredo não fica gravado no `.git/config` do runner.
-- **Menor privilégio.** O `GITHUB_TOKEN` do job é somente-leitura
-  (`permissions: contents: read`) e `persist-credentials: false` evita que ele
-  seja guardado no runner. O token do HF, sendo *fine-grained*, só pode escrever
-  no Space.
-- **Escopo isolado.** O `HF_TOKEN` dá acesso apenas ao Hugging Face. Ele não
-  toca nas suas contas Google, AWS, GitHub ou e-mail.
-
-### Checklist que depende de você (não dá para garantir via código)
-
-- [ ] Nunca cole o token `hf_...` em código, commit, issue ou chat. Só no campo
-      de *secret* do GitHub.
-- [ ] Prefira token **fine-grained** com permissão restrita a este Space.
-- [ ] Decida a **visibilidade do repositório**. Em repo público, o `deploy.yml`
-      fica visível (os *secrets* continuam ocultos), mas PRs de terceiros não
-      recebem seus secrets — comportamento padrão seguro do GitHub.
-- [ ] Se o token vazar, **revogue imediatamente** em
-      <https://huggingface.co/settings/tokens> e gere outro.
-- [ ] Rotacione o token periodicamente (ex.: a cada poucos meses).
-
-### Se algum dia um segredo for commitado por engano
-
-Trocar o valor não basta — ele fica no histórico do git. O procedimento é:
-1. **Revogar/rotacionar** a credencial exposta na origem (HF, GCP, etc.).
-2. Remover do histórico (ex.: `git filter-repo`) e forçar o push.
-3. Trocar o valor no *secret* do GitHub.
+- **Sem chave JSON de longa duração.** O CI autentica por Workload Identity
+  Federation (OIDC): tokens de curta duração, escopo travado ao seu repositório.
+- **Nada de segredo no código.** Os identificadores do GCP ficam em *Variables*
+  do GitHub; não há chave a vazar.
+- **Menor privilégio.** A service account de deploy tem só `run.admin`,
+  `artifactregistry.writer` e `serviceAccountUser`. A do kill switch tem só
+  `billing.projectManager`.
+- **CI à prova de fork.** O workflow dispara só em `push` na `master` (nunca em
+  `pull_request`) e é restrito ao repositório original. Veja `SECURITY.md`.
+- **Proteções do repositório público**: ative branch protection na `master`,
+  "require approval for external contributors" em Actions, Dependabot e secret
+  scanning/push protection (Settings → Code security).

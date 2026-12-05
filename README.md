@@ -1,21 +1,11 @@
----
-title: Roteamento Climático SP
-emoji: 🌧️
-colorFrom: blue
-colorTo: indigo
-sdk: docker
-app_port: 7860
-pinned: false
----
-
 # Roteamento Climático — São Paulo (POC)
 
 Aplicação web de roteamento viário que desvia de alagamentos e considera a
 intensidade de chuva, sobre a malha viária da capital de São Paulo. Replica e
 estende o artigo "Rain and flood informed vehicle routing problem" (SBPO 2023).
 
-> POC (prova de conceito) de um projeto maior. Hospedada gratuitamente no
-> Hugging Face Spaces (Docker), 16 GB de RAM.
+> POC (prova de conceito) de um projeto maior. Hospedada no **Google Cloud Run**
+> dentro da cota gratuita, com travas de custo para evitar cobrança.
 
 ## Como funciona
 
@@ -44,13 +34,16 @@ pip install -r requirements.txt
 python app.py                    # http://127.0.0.1:5050
 ```
 
-Em produção o servidor é o Gunicorn (ver `Dockerfile`), na porta 7860.
+Em produção o servidor é o Gunicorn (ver `Dockerfile`), escutando na porta
+definida pela variável `PORT` (o Cloud Run injeta 8080 por padrão).
 
 ## Deploy
 
 Push na branch `master` do GitHub → o workflow em `.github/workflows/deploy.yml`
-espelha o repositório para o Hugging Face Space, que reconstrói o container e
-publica automaticamente. Veja `DEPLOY.md` para a configuração inicial.
+constrói a imagem Docker, publica no Artifact Registry e faz deploy no Google
+Cloud Run automaticamente. Veja `DEPLOY.md` para a configuração inicial (projeto
+GCP, Workload Identity Federation e as travas de custo) e `SECURITY.md` para o
+modelo de segurança.
 
 ## Testes
 

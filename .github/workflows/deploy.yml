@@ -1,71 +1,100 @@
-name: Deploy para Hugging Face Spaces
+name: Build e Deploy para Google Cloud Run
 
-# Dispara a cada push na master; reflete o estado do repositório no Space,
-# que então reconstrói o container Docker e republica a aplicação.
+# Dispara a cada push na master; constrói a imagem Docker, publica no Artifact
+# Registry e faz deploy no Cloud Run, com travas de custo embutidas.
 #
 # SEGURANÇA (repo público): o gatilho é `push`, NUNCA `pull_request` nem
-# `pull_request_target`. Isso é deliberado — PRs de forks não disparam este
-# workflow e, portanto, nunca têm acesso ao HF_TOKEN. Um PR só vira deploy
-# depois que você revisa e faz merge na master (o que gera um push seu).
+# `pull_request_target`. PRs de forks não disparam este workflow e não têm
+# acesso às credenciais de deploy. A autenticação usa Workload Identity
+# Federation (OIDC) — não há chave JSON de longa duração armazenada em secrets.
 on:
   push:
     branches: [master]
-  # Permite disparar manualmente pela aba Actions do GitHub (só no seu repo).
   workflow_dispatch:
 
-# Princípio do menor privilégio: este job só precisa ler o próprio repositório.
-# O token embutido do GitHub (GITHUB_TOKEN) fica somente-leitura.
-permissions:
-  contents: read
-
-# Evita execuções concorrentes pisando umas nas outras no push ao Space.
+# Evita deploys concorrentes pisando um no outro.
 concurrency:
-  group: deploy-hf-space
+  group: deploy-cloudrun
   cancel-in-progress: false
+
+env:
+  # Variáveis do repositório (Settings > Secrets and variables > Actions > Variables).
+  # Não são segredos — são identificadores do seu projeto GCP.
+  PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+  REGION: ${{ vars.GCP_REGION }}            # região Tier 1 (ex.: us-central1) = menor custo
+  REPOSITORY: ${{ vars.GAR_REPOSITORY }}    # nome do repositório no Artifact Registry
+  SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}    # nome do serviço Cloud Run
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    # Guarda de segurança para repositório PÚBLICO: o job com secrets SÓ roda no
-    # repositório original. Forks que recebam este arquivo (ou um disparo manual
-    # em um fork) nunca executam o push com o HF_TOKEN. Troque o valor abaixo
-    # pelo seu "usuario/repo" exato ao criar o repositório no GitHub.
+    # Guarda de segurança: só roda no repositório original (nunca em forks).
     if: github.repository == 'DanielGuine/roteamento-climatico-sp'
+
+    permissions:
+      contents: read
+      id-token: write    # exigido para o OIDC do Workload Identity Federation
+
     steps:
-      - name: Checkout do repositório (com histórico e LFS)
+      - name: Checkout (com Git LFS para trazer o sao_paulo.pkl)
         uses: actions/checkout@v4
         with:
-          # fetch-depth 0 = histórico completo, exigido para o push espelhado.
-          fetch-depth: 0
-          # Baixa os objetos Git LFS (sao_paulo.pkl) para reenviá-los ao Space.
+          # Baixa o conteúdo real do .pkl (não o ponteiro LFS) ANTES do build,
+          # senão a imagem Docker iria com um ponteiro de texto em vez do arquivo.
           lfs: true
-          # Não persiste o GITHUB_TOKEN no .git/config do runner.
           persist-credentials: false
 
-      - name: Instalar Git LFS
-        run: git lfs install
+      - name: Autenticação no Google Cloud (Workload Identity Federation)
+        id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          token_format: access_token
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.WIF_SERVICE_ACCOUNT }}
 
-      - name: Push para o Hugging Face Space
-        env:
-          # Secrets criptografados (Settings > Secrets and variables > Actions).
-          # O GitHub mascara automaticamente esses valores nos logs.
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          HF_USERNAME: ${{ secrets.HF_USERNAME }}
-          HF_SPACE: ${{ secrets.HF_SPACE }}
+      - name: Autenticar o Docker no Artifact Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGION }}-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
+
+      - name: Build e push da imagem
         run: |
-          set -euo pipefail
+          IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/${SERVICE}:${{ github.sha }}"
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
 
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+      - name: Deploy no Cloud Run (com travas de custo)
+        id: deploy
+        uses: google-github-actions/deploy-cloudrun@v2
+        with:
+          service: ${{ env.SERVICE }}
+          region: ${{ env.REGION }}
+          image: ${{ env.IMAGE }}
+          # --- TRAVAS DE CUSTO (mantêm o serviço dentro do free tier) ---
+          # max-instances=1   -> teto rígido: impede escalar e disparar custo
+          # min-instances=0   -> escala a zero quando ocioso (sem instância = sem cobrança)
+          # concurrency=40    -> 1 instância atende muitas requisições (menos escala)
+          # cpu=1 / memory=1Gi-> suficiente p/ o grafo; CPU alocada só durante request
+          #                      (modo padrão/mais barato, casa com escala a zero)
+          # timeout=300       -> margem p/ cold start que carrega o grafo pesado
+          # OBS: se o boot falhar por falta de memória (OOM), troque memory=1Gi
+          # por 2Gi. Com max-instances=1 e escala a zero, 2Gi ainda cabe no free
+          # tier de uma POC (consome mais GiB-s por request, mas o volume é baixo).
+          flags: >-
+            --max-instances=1
+            --min-instances=0
+            --concurrency=40
+            --cpu=1
+            --memory=1Gi
+            --timeout=300
+            --allow-unauthenticated
+          # Passa o hash do .pkl como variável de ambiente (trava de integridade
+          # do pickle no app.py). Configure CEMADEN_PKL_SHA256 em Variables.
+          env_vars: |
+            CEMADEN_PKL_SHA256=${{ vars.CEMADEN_PKL_SHA256 }}
 
-          # Remote SEM credencial na URL (nada de token embutido no .git/config).
-          git remote add space "https://huggingface.co/spaces/${HF_USERNAME}/${HF_SPACE}"
-
-          # O token é injetado apenas como cabeçalho HTTP efêmero desta sessão,
-          # codificado em base64 (esquema Basic). Assim o segredo não gruda na
-          # URL do remote nem fica gravado em disco no runner.
-          AUTH_HEADER="Authorization: Basic $(printf '%s:%s' "$HF_USERNAME" "$HF_TOKEN" | base64 -w0)"
-
-          # Envia os objetos LFS e depois o estado da master para a branch main do Space.
-          git -c http.extraHeader="$AUTH_HEADER" lfs push --all space master || true
-          git -c http.extraHeader="$AUTH_HEADER" push --force space HEAD:main
+      - name: Mostrar URL do serviço
+        run: echo "Deploy publicado em ${{ steps.deploy.outputs.url }}"

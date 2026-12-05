@@ -1,0 +1,2 @@
+# Dependências da Cloud Function de kill switch de custo.
+google-api-python-client==2.149.0

@@ -22,6 +22,14 @@ sao_paulo.graphml
 test_app.py
 test_multistop.py
 
+# Cloud Function de kill switch (deploy separado, fora da imagem do app)
+cost-guard/
+
+# Documentação (não entra no container)
+DEPLOY.md
+SECURITY.md
+README.md
+
 # Editores
 .vscode/
 .idea/

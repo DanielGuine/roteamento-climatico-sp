@@ -14,17 +14,27 @@ reproduzir e o impacto esperado.
 ## Proteções implementadas
 
 ### Credenciais
-- Nenhum segredo fica no código-fonte. O token de deploy do Hugging Face vive
-  apenas como *GitHub Actions Secret* (criptografado) e é injetado em tempo de
-  execução. Veja `DEPLOY.md` para o modelo de credenciais do CI.
+- Nenhum segredo fica no código-fonte. O deploy no Google Cloud usa **Workload
+  Identity Federation** (OIDC): o GitHub Actions recebe um token de curta
+  duração em tempo de execução, sem nenhuma chave de service account armazenada
+  em secret. Os identificadores do GCP ficam em *Variables* do GitHub (não são
+  segredos). Veja `DEPLOY.md` para o modelo de credenciais do CI.
 
 ### CI/CD (GitHub Actions)
 - O workflow de deploy dispara apenas em `push` na `master` — **nunca** em
   `pull_request`/`pull_request_target`. PRs de forks não executam o workflow e
-  não têm acesso aos secrets.
-- O job é restrito ao repositório original (`if: github.repository == ...`).
-- `permissions: contents: read` e `persist-credentials: false` (menor
-  privilégio). O token do HF é injetado por cabeçalho HTTP efêmero, não pela URL.
+  não têm acesso às credenciais.
+- O job é restrito ao repositório original (`if: github.repository == ...`), e a
+  federação OIDC tem uma `attribute-condition` que só autoriza este repositório.
+- `permissions`: apenas `contents: read` e `id-token: write` (o mínimo para o
+  OIDC). `persist-credentials: false` no checkout.
+- A service account de deploy tem só os papéis mínimos (`run.admin`,
+  `artifactregistry.writer`, `serviceAccountUser`).
+
+### Controle de custo (deploy público)
+- Travas no serviço Cloud Run: `max-instances=1` e escala a zero limitam o gasto
+  na origem. Orçamento com alerta e um *kill switch* (`cost-guard/`) que desliga
+  o billing no pior caso. Detalhes em `DEPLOY.md`.
 
 ### Aplicação (Flask)
 - **Rate limiting** (Flask-Limiter) em todos os endpoints de API, com limites
