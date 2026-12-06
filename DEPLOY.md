@@ -1,5 +1,7 @@
 # Guia de deploy — GitHub + CI automático para Google Cloud Run
 
+# Guia de deploy — GitHub + Google Cloud Run
+
 Arquitetura (gratuita dentro da cota do free tier do Cloud Run):
 
 ```
@@ -8,6 +10,26 @@ Arquitetura (gratuita dentro da cota do free tier do Cloud Run):
                                                                      deploy ▼
                                                                      Cloud Run (escala a zero)
 ```
+
+## Mapa rápido: o que fazer e onde
+
+Faça os passos **uma vez só**, na ordem. A coluna "Onde" evita a confusão de
+misturar comandos:
+
+| Passo | O que é | Onde roda |
+|-------|---------|-----------|
+| 0 | Git LFS + hash do `.pkl` | Terminal **local** |
+| 1 | Repositório no GitHub (`git push`) | Terminal **local** |
+| 2 | APIs + Artifact Registry | **Cloud Shell** (ou gcloud local) |
+| 3 | Workload Identity Federation | **Cloud Shell** (ou gcloud local) |
+| 4 | Variáveis no GitHub | Interface do **GitHub** |
+| Travas | Orçamento + kill switch | Console + **Cloud Shell** |
+| Deploy | build + deploy | **Automático** (GitHub Actions, a cada push) |
+
+> O **Cloud Shell** é o terminal embutido do Console GCP (ícone `>_` no topo de
+> <https://console.cloud.google.com>): já vem com `gcloud` instalada e logada.
+> O `git push` do seu código fica no terminal **local**, pois é lá que estão o
+> repositório e o `.pkl`.
 
 O Cloud Run foi escolhido porque permite **RAM configurável** (o grafo + índices
 não cabem nos 512 MB da Render nem com folga no 1 GB da EC2 free), tem **HTTPS
@@ -18,13 +40,15 @@ mensal generoso**. O Hugging Face Spaces deixou de ter Docker gratuito.
 > cota gratuita. As três travas de custo da seção final reduzem a quase zero o
 > risco de cobrança — e o kill switch garante custo zero no pior caso.
 
-Pré-requisitos locais: `git`, `git-lfs` e a CLI `gcloud`
-([instalação](https://cloud.google.com/sdk/docs/install)). O `docker` é opcional
-(só para testar o build localmente).
+Pré-requisitos: `git` e `git-lfs` no terminal local. Para os comandos `gcloud`
+(Passos 2 e 3), use o **Cloud Shell** do Console — nada a instalar. Se preferir
+rodá-los no terminal local, instale a CLI
+([guia](https://cloud.google.com/sdk/docs/install)) e rode `gcloud auth login`.
+O `docker` é opcional (só para testar o build localmente).
 
-A **conta Google Cloud e o projeto** podem ser criados pelo Console web — não
-precisa da CLI para isso (ver Passo 2). A CLI é usada para configurar as APIs,
-o Artifact Registry e o Workload Identity Federation.
+> A conta Google Cloud, o projeto e o faturamento são criados pelo Console web
+> (sem CLI). Se você já fez isso, comece direto no Passo 2 — ele assume o
+> projeto já criado.
 
 ---
 
@@ -66,51 +90,29 @@ git push -u origin master
 
 ---
 
-## Passo 2 — Conta, projeto e APIs no Google Cloud
+## Passo 2 — APIs e Artifact Registry no Google Cloud
 
-### 2.1 — Criar a conta Google Cloud (se ainda não tiver)
+> **Onde rodar:** o jeito mais fácil é o **Cloud Shell** — o terminal embutido
+> no Console (ícone `>_` no topo direito de <https://console.cloud.google.com>).
+> Ele já vem com a `gcloud` instalada e autenticada, então você NÃO precisa
+> instalar nada nem rodar `gcloud auth login`. Alternativamente, use a `gcloud`
+> no seu terminal local (aí sim precisa instalar e autenticar).
 
-1. Acesse <https://console.cloud.google.com> e faça login com sua conta Google.
-2. Aceite os termos e configure uma **conta de faturamento** (exige cartão). É
-   aqui que entram os créditos de boas-vindas; a POC fica dentro do free tier, e
-   as travas de custo (seção final) evitam cobrança.
-3. Anote o **Billing account ID** (formato `XXXXXX-XXXXXX-XXXXXX`), em
-   **Billing → Account management**. Ele é o `<SEU_BILLING_ACCOUNT_ID>` usado
-   adiante.
+### Já feito por você (pela interface) ✅
 
-### 2.2 — Criar o projeto
+- Projeto criado.
+- Conta de faturamento vinculada.
 
-Você pode criar **pelo Console (web)** ou **pela CLI**. Use um dos dois.
+Você só precisa de duas informações do que já criou:
+- **Project ID** — no seletor de projetos, no topo do Console.
+- **Billing account ID** (formato `XXXXXX-XXXXXX-XXXXXX`) — em
+  **Billing → Account management**. (Só é usado lá no kill switch, Trava 3.)
 
-**Opção A — Console web (mais simples na primeira vez):**
-1. No topo da página, clique no **seletor de projetos** (ao lado de "Google
-   Cloud").
-2. Clique em **New Project / Novo projeto**.
-3. Dê um nome (ex.: `roteamento-climatico-sp`). O Google gera um **Project ID**
-   único (pode ter um sufixo, ex.: `roteamento-climatico-sp-482915`) — **anote**,
-   pois é ele (não o nome) que vai nas variáveis do GitHub.
-4. Clique em **Create** e, ao terminar, selecione o projeto no seletor.
+### Falta fazer (obrigatório)
 
-**Opção B — CLI `gcloud`:** primeiro instale a CLI
-([guia](https://cloud.google.com/sdk/docs/install)) e autentique com
-`gcloud auth login`. Depois:
+Defina as variáveis de apoio com o **Project ID real** e selecione o projeto:
 
 ```bash
-gcloud projects create roteamento-climatico-sp   # o ID precisa ser único no GCP
-```
-
-> Se o ID já estiver em uso, o comando falha; escolha outro (ex.:
-> `roteamento-climatico-sp-SEU_NUMERO`).
-
-### 2.3 — Configurar a CLI e as APIs
-
-Mesmo que tenha criado o projeto pelo Console, use a CLI daqui em diante
-(instale-a se ainda não o fez). Defina as variáveis de apoio com o **Project ID
-real** (o que você anotou):
-
-```bash
-gcloud auth login
-
 export PROJECT_ID="<SEU_PROJECT_ID>"  # exatamente como aparece no Console
 export REGION="us-central1"           # região Tier 1 (menor custo)
 export REPO="app-images"              # nome do Artifact Registry
@@ -119,11 +121,9 @@ export SERVICE="roteamento-climatico" # nome do serviço Cloud Run
 gcloud config set project "$PROJECT_ID"
 ```
 
-Vincule a conta de faturamento (necessária mesmo no free tier) e habilite as APIs:
+Habilite as APIs usadas pelo deploy e pelas travas de custo:
 
 ```bash
-gcloud billing projects link "$PROJECT_ID" --billing-account=<SEU_BILLING_ACCOUNT_ID>
-
 gcloud services enable \
   run.googleapis.com \
   artifactregistry.googleapis.com \
