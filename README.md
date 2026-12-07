@@ -37,6 +37,9 @@ python app.py                    # http://127.0.0.1:5050
 Em produção o servidor é o Gunicorn (ver `Dockerfile`), escutando na porta
 definida pela variável `PORT` (o Cloud Run injeta 8080 por padrão).
 
+## Aplicação Web
+https://roteamento-climatico-bdub6f4swa-uc.a.run.app
+
 ## Deploy
 
 Push na branch `master` do GitHub → o workflow em `.github/workflows/deploy.yml`
