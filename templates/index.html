@@ -835,18 +835,10 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
-    // --- Inicialização do Mapa e Camadas ---
+    // --- Inicialização do Mapa e Camada base ---
     const osmLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '© OpenStreetMap contributors'
-    });
-    const cartoLight = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-      maxZoom: 19,
-      attribution: '© OpenStreetMap © CARTO'
-    });
-    const cartoDark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-      maxZoom: 19,
-      attribution: '© OpenStreetMap © CARTO'
     });
 
     const map = L.map('map', {
@@ -855,16 +847,6 @@
       zoomControl: true,
       layers: [osmLayer]
     });
-
-    L.control.layers(
-      {
-        'OpenStreetMap Padrão': osmLayer,
-        'Mapa Claro (Carto Positron)': cartoLight,
-        'Mapa Escuro (Carto Dark)': cartoDark
-      },
-      {},
-      { position: 'topright' }
-    ).addTo(map);
 
     // Estado da Aplicação
     let currentMode = 'draw'; // 'draw' | 'pan' | 'waypoint'
