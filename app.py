@@ -605,7 +605,6 @@ PRESET_SCENARIOS = [
         "origin": {"label": "Santana (Zona Norte)", "lat": -23.5015, "lon": -46.6248},
         "destination": {"label": "Praça da Sé (Centro)", "lat": -23.5505, "lon": -46.6333},
         "waypoints": [],
-        "rain_mmh": 45.0,
         "flood_areas": [
             {"lat": -23.5187, "lon": -46.6258, "radius": 380},
             {"lat": -23.5235, "lon": -46.6285, "radius": 320},
@@ -619,7 +618,6 @@ PRESET_SCENARIOS = [
         "origin": {"label": "Paraíso (Av. Paulista)", "lat": -23.5745, "lon": -46.6415},
         "destination": {"label": "Santa Cecília", "lat": -23.5390, "lon": -46.6490},
         "waypoints": [],
-        "rain_mmh": 55.0,
         "flood_areas": [
             {"lat": -23.5488, "lon": -46.6385, "radius": 320},
             {"lat": -23.5555, "lon": -46.6395, "radius": 300},
@@ -633,7 +631,6 @@ PRESET_SCENARIOS = [
         "origin": {"label": "Perdizes", "lat": -23.5365, "lon": -46.6710},
         "destination": {"label": "Barra Funda", "lat": -23.5255, "lon": -46.6515},
         "waypoints": [],
-        "rain_mmh": 60.0,
         "flood_areas": [
             {"lat": -23.5278, "lon": -46.6725, "radius": 300},
             {"lat": -23.5290, "lon": -46.6645, "radius": 280},
@@ -651,7 +648,6 @@ PRESET_SCENARIOS = [
             {"label": "Vila Mariana", "lat": -23.5840, "lon": -46.6365},
             {"label": "Jardins", "lat": -23.5675, "lon": -46.6660},
         ],
-        "rain_mmh": 35.0,
         "flood_areas": [
             {"lat": -23.5595, "lon": -46.6495, "radius": 280},
             {"lat": -23.5562, "lon": -46.6265, "radius": 260},
@@ -764,7 +760,10 @@ def api_route():
     try:
         orig = resolve_point(data.get("origin"))
         dest = resolve_point(data.get("destination"))
-        rain_mmh = max(0.0, float(data.get("rain_mmh") or 0.0))
+        # Intensidade de chuva foi removida do produto: o roteamento não
+        # considera mais chuva. Fixamos em 0.0 (rain_factor = 1.0, sem efeito),
+        # ignorando qualquer rain_mmh enviado pelo cliente.
+        rain_mmh = 0.0
     except (ValueError, TypeError) as exc:
         return jsonify({"error": str(exc)}), 400
 
@@ -853,7 +852,9 @@ def api_multistop():
             except ValueError as exc:
                 raise ValueError(f"Parada {i}: {exc}") from exc
         speed_kmh = float(data.get("speed_kmh") or DEFAULT_SPEED_KMH)
-        rain_mmh = max(0.0, float(data.get("rain_mmh") or 0.0))
+        # Intensidade de chuva removida do produto: fixado em 0.0 (sem efeito),
+        # ignorando qualquer rain_mmh enviado pelo cliente.
+        rain_mmh = 0.0
         flood_areas = parse_flood_areas(data)
     except (ValueError, TypeError, KeyError) as exc:
         return jsonify({"error": str(exc)}), 400

@@ -549,8 +549,6 @@
       border-color: #2563eb;
       box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
     }
-    .rain-slider { accent-color: #0284c7 !important; }
-    .rain-value { font-weight: 700; color: #0284c7; }
 
     /* Exportação (GPX / GeoJSON) e Itinerário */
     .export-bar {
@@ -605,7 +603,7 @@
     .itinerary-list li { margin-bottom: 3px; }
     .itinerary-dist { color: #64748b; font-size: 11px; font-weight: 600; }
 
-    /* Controles Flutuantes no Mapa (Sidebar Toggle + Radar) */
+    /* Controles Flutuantes no Mapa (Sidebar Toggle) */
     .map-floating-controls {
       position: absolute;
       top: 12px;
@@ -749,15 +747,6 @@
           <span class="badge-count" id="areas-count">0 áreas</span>
         </div>
 
-        <!-- Slider de Intensidade de Chuva (mm/h) -->
-        <div class="slider-container">
-          <div class="slider-header">
-            <span>Intensidade da chuva:</span>
-            <span class="rain-value" id="rain-val">0 mm/h (Sem chuva)</span>
-          </div>
-          <input type="range" id="rain-intensity" class="rain-slider" min="0" max="80" step="5" value="0">
-        </div>
-
         <!-- Seletor de Modo -->
         <div class="mode-switch">
           <button id="mode-draw" class="mode-btn active" title="Clique e arraste no mapa para desenhar uma área de alagamento">
@@ -827,7 +816,6 @@
     <div id="map-container">
       <div class="map-floating-controls">
         <button id="btn-toggle-sidebar" class="map-pill-btn" title="Mostrar/ocultar painel lateral">☰ Painel</button>
-        <button id="btn-radar-toggle" class="map-pill-btn" title="Exibir radar meteorológico de chuva em tempo real (RainViewer)">🌧️ Radar de Chuva Ao Vivo</button>
       </div>
       <div id="map" class="mode-draw"></div>
       <div id="drawing-badge" class="drawing-badge-tooltip">Raio: 200 m</div>
@@ -847,18 +835,10 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
-    // --- Inicialização do Mapa e Camadas ---
+    // --- Inicialização do Mapa e Camada base ---
     const osmLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '© OpenStreetMap contributors'
-    });
-    const cartoLight = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-      maxZoom: 19,
-      attribution: '© OpenStreetMap © CARTO'
-    });
-    const cartoDark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-      maxZoom: 19,
-      attribution: '© OpenStreetMap © CARTO'
     });
 
     const map = L.map('map', {
@@ -868,16 +848,6 @@
       layers: [osmLayer]
     });
 
-    L.control.layers(
-      {
-        'OpenStreetMap Padrão': osmLayer,
-        'Mapa Claro (Carto Positron)': cartoLight,
-        'Mapa Escuro (Carto Dark)': cartoDark
-      },
-      {},
-      { position: 'topright' }
-    ).addTo(map);
-
     // Estado da Aplicação
     let currentMode = 'draw'; // 'draw' | 'pan' | 'waypoint'
     let floodAreas = [];     // Lista de áreas: { id, lat, lng, radius, circle, centerMarker, handleMarker }
@@ -886,8 +856,6 @@
     let originMarker = null;
     let destMarker = null;
     let lastActiveRouteExport = null; // { name, coords, stops, distance_m, time_s }
-    let radarTileLayer = null;
-    let radarActive = false;
     let scenariosCache = [];
     const selected = { origin: null, destination: null };
 
@@ -899,8 +867,6 @@
     const modePanBtn = document.getElementById('mode-pan');
     const defaultRadiusSlider = document.getElementById('default-radius');
     const radiusValDisplay = document.getElementById('radius-val');
-    const rainSlider = document.getElementById('rain-intensity');
-    const rainValDisplay = document.getElementById('rain-val');
     const scenarioSelect = document.getElementById('scenario-select');
     const areasCountBadge = document.getElementById('areas-count');
     const areasListEl = document.getElementById('areas-list');
@@ -912,57 +878,11 @@
     const modeWpBtn = document.getElementById('mode-waypoint');
     const loadingEl = document.getElementById('loading');
     const btnToggleSidebar = document.getElementById('btn-toggle-sidebar');
-    const btnRadarToggle = document.getElementById('btn-radar-toggle');
 
     // Alternar barra lateral (responsivo / tela cheia)
     btnToggleSidebar.addEventListener('click', () => {
       sidebarEl.classList.toggle('collapsed');
       setTimeout(() => map.invalidateSize(), 150);
-    });
-
-    // Radar meteorológico em tempo real (RainViewer API)
-    btnRadarToggle.addEventListener('click', async () => {
-      if (radarActive) {
-        if (radarTileLayer) map.removeLayer(radarTileLayer);
-        radarActive = false;
-        btnRadarToggle.classList.remove('active');
-        return;
-      }
-      try {
-        btnRadarToggle.textContent = '⏳ Carregando radar...';
-        const resp = await fetch('https://api.rainviewer.com/public/weather-maps.json');
-        const data = await resp.json();
-        const past = (data.radar && data.radar.past) || [];
-        if (!past.length) throw new Error('Sem dados de radar');
-        const latest = past[past.length - 1];
-        const url = `${data.host}${latest.path}/256/{z}/{x}/{y}/2/1_1.png`;
-        if (radarTileLayer) map.removeLayer(radarTileLayer);
-        radarTileLayer = L.tileLayer(url, {
-          opacity: 0.55,
-          zIndex: 450,
-          attribution: 'Radar © RainViewer'
-        }).addTo(map);
-        radarActive = true;
-        btnRadarToggle.classList.add('active');
-      } catch (e) {
-        setStatus('Não foi possível carregar a camada de radar online.', 'error');
-      } finally {
-        btnRadarToggle.textContent = '🌧️ Radar de Chuva Ao Vivo';
-      }
-    });
-
-    // Classificação textual da intensidade de chuva (mm/h)
-    function formatRainLabel(mmh) {
-      const v = Number(mmh) || 0;
-      if (v === 0) return '0 mm/h (Sem chuva)';
-      if (v <= 10) return `${v} mm/h (Chuva fraca)`;
-      if (v <= 25) return `${v} mm/h (Chuva moderada)`;
-      if (v <= 50) return `${v} mm/h (Chuva forte)`;
-      return `${v} mm/h (Tempestade severa)`;
-    }
-
-    rainSlider.addEventListener('input', (e) => {
-      rainValDisplay.textContent = formatRainLabel(e.target.value);
     });
 
     // Carregar cenários históricos de São Paulo (/api/scenarios)
@@ -1004,10 +924,7 @@
       });
       refreshWaypoints();
 
-      // 3. Intensidade da chuva e áreas de alagamento
-      rainSlider.value = sc.rain_mmh || 0;
-      rainValDisplay.textContent = formatRainLabel(rainSlider.value);
-
+      // 3. Áreas de alagamento
       btnClearFloods.click();
       (sc.flood_areas || []).forEach(a => createFloodArea(a.lat, a.lon, a.radius));
 
@@ -1560,7 +1477,7 @@ ${trkpts}
       downloadTextFile('rota_climatica_cemaden.geojson', geojson, 'application/geo+json');
     };
 
-    async function runMultiStop(originPayload, destPayload, floodAreasPayload, wpPayload, rainMmh) {
+    async function runMultiStop(originPayload, destPayload, floodAreasPayload, wpPayload) {
       const resp = await fetch('/api/multistop', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1568,8 +1485,7 @@ ${trkpts}
           origin: originPayload,
           destination: destPayload,
           waypoints: wpPayload,
-          flood_areas: floodAreasPayload,
-          rain_mmh: rainMmh
+          flood_areas: floodAreasPayload
         })
       });
       const data = await resp.json();
@@ -1678,7 +1594,7 @@ ${trkpts}
         </table>
         ${renderItineraryHtml(r.itinerary)}
         ${renderExportBarHtml()}
-        <div class="results-note">Tempo estimado considerando hierarquia viária e chuva (${data.rain_mmh || 0} mm/h).</div>`;
+        <div class="results-note">Tempo estimado considerando a hierarquia viária.</div>`;
     }
 
     // --- Autocomplete de Endereços (/api/search) ---
@@ -1740,7 +1656,6 @@ ${trkpts}
     btnCalc.addEventListener('click', async () => {
       const origin = document.getElementById('origin').value.trim();
       const destination = document.getElementById('destination').value.trim();
-      const rainMmh = Number(rainSlider.value) || 0;
 
       if (!origin || !destination) {
         setStatus('Preencha os endereços de origem e destino.', 'error');
@@ -1775,7 +1690,7 @@ ${trkpts}
 
       try {
         if (multi) {
-          await runMultiStop(originPayload, destPayload, floodAreasPayload, collectWaypoints(), rainMmh);
+          await runMultiStop(originPayload, destPayload, floodAreasPayload, collectWaypoints());
           return;
         }
         const resp = await fetch('/api/route', {
@@ -1785,7 +1700,6 @@ ${trkpts}
             origin: originPayload,
             destination: destPayload,
             flood_areas: floodAreasPayload,
-            rain_mmh: rainMmh,
             flood_points: floodAreasPayload.map(a => ({ lat: a.lat, lon: a.lon }))
           })
         });
@@ -1864,7 +1778,7 @@ ${trkpts}
       const group = L.featureGroup(allLayers);
       map.fitBounds(group.getBounds().pad(0.12));
 
-      renderResultsTable(data.routes, data.rain_mmh);
+      renderResultsTable(data.routes);
     }
 
     function drawRoute(coords, color, label, offset) {
@@ -1874,7 +1788,7 @@ ${trkpts}
       routeLayers.push(line);
     }
 
-    function renderResultsTable(routes, rainMmh) {
+    function renderResultsTable(routes) {
       const row = (name, r, color) => {
         const isFlooded = r.flooded > 0;
         const cls = isFlooded ? 'bad' : 'good';
@@ -1904,7 +1818,7 @@ ${trkpts}
         </table>
         ${renderItineraryHtml(bestClimate ? bestClimate.itinerary : [])}
         ${renderExportBarHtml()}
-        <div class="results-note">Tempo estimado por velocidade da via e chuva (${rainMmh || 0} mm/h).</div>`;
+        <div class="results-note">Tempo estimado pela velocidade da via.</div>`;
     }
 
     function setStatus(msg, kind) {
