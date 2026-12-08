@@ -7,6 +7,11 @@ estende o artigo "Rain and flood informed vehicle routing problem" (SBPO 2023).
 > POC (prova de conceito) de um projeto maior. Hospedada no **Google Cloud Run**
 > dentro da cota gratuita, com travas de custo para evitar cobrança.
 
+## Colaboradores
+- [Leonardo Macedo](https://github.com/LeonardoALMacedo)
+- [Fausto Cavalleiro](https://github.com/faustocmb)
+- [Nikolas Lukin](https://github.com/lukinusp)
+
 ## Como funciona
 
 - O servidor Flask carrega a malha viária (grafo + índices espaciais) do cache
